@@ -1,0 +1,91 @@
+import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import type { Config } from './config.js';
+import type { Deps } from './context.js';
+import type { DB } from './db/index.js';
+import { AppError } from './lib/errors.js';
+import type { PasswordCost } from './lib/password.js';
+import { authPlugin, authRoutes } from './modules/auth/routes.js';
+import { AuthService } from './modules/auth/service.js';
+import { cartRoutes } from './modules/cart/routes.js';
+import { CartService } from './modules/cart/service.js';
+import { catalogRoutes } from './modules/catalog/routes.js';
+import { CatalogService } from './modules/catalog/service.js';
+
+export interface AppOptions {
+  config: Config;
+  db: DB;
+  clock?: () => Date;
+  passwordCost?: PasswordCost;
+  logger?: FastifyServerOptions['logger'];
+}
+
+export interface Services {
+  auth: AuthService;
+  catalog: CatalogService;
+  carts: CartService;
+}
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    services: Services;
+  }
+}
+
+export function buildApp(opts: AppOptions): FastifyInstance {
+  const deps: Deps = {
+    db: opts.db,
+    config: opts.config,
+    clock: opts.clock ?? (() => new Date()),
+    ...(opts.passwordCost ? { passwordCost: opts.passwordCost } : {}),
+  };
+  const services: Services = {
+    auth: new AuthService(deps),
+    catalog: new CatalogService(deps),
+    carts: new CartService(deps),
+  };
+
+  const app = Fastify({
+    logger: opts.logger ?? false,
+    bodyLimit: 1024 * 1024,
+    // Request ids make support tickets and webhook debugging traceable.
+    genReqId: () => crypto.randomUUID(),
+  });
+  app.decorate('services', services);
+
+  app.setErrorHandler((err, req, reply) => {
+    if (err instanceof AppError) {
+      return reply.code(err.status).send({ error: { code: err.code, message: err.message, details: err.details } });
+    }
+    const e = err as { statusCode?: number; code?: string; message: string };
+    if (e.statusCode && e.statusCode >= 400 && e.statusCode < 500) {
+      // Fastify's own errors: malformed JSON, body too large, unsupported media type…
+      return reply.code(e.statusCode).send({ error: { code: (e.code ?? 'bad_request').toLowerCase(), message: e.message } });
+    }
+    req.log.error({ err }, 'unhandled error');
+    return reply.code(500).send({ error: { code: 'internal_error', message: 'Something went wrong' } });
+  });
+
+  app.setNotFoundHandler((req, reply) =>
+    reply.code(404).send({ error: { code: 'route_not_found', message: `No route for ${req.method} ${req.url.split('?')[0]}` } }),
+  );
+
+  app.addHook('onSend', async (_req, reply, payload) => {
+    reply.header('x-content-type-options', 'nosniff');
+    reply.header('cache-control', 'no-store');
+    return payload;
+  });
+
+  app.get('/healthz', async () => {
+    opts.db.prepare('SELECT 1').get();
+    return { status: 'ok' };
+  });
+
+  app.register(async (v1) => {
+    authPlugin(v1, services.auth, opts.config.JWT_SECRET, () => deps.clock().getTime());
+    await v1.register(authRoutes, { auth: services.auth });
+    await v1.register(catalogRoutes, { catalog: services.catalog });
+    await v1.register(cartRoutes, { carts: services.carts });
+  }, { prefix: '/v1' });
+
+  return app;
+}
