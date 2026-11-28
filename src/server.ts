@@ -29,8 +29,18 @@ async function main() {
     app.log.info({ email: config.ADMIN_EMAIL, result }, 'admin bootstrap');
   }
 
+  // Backstop for missed `checkout.session.expired` webhooks: release stale reservations.
+  const sweeper = setInterval(() => {
+    app.services.orders
+      .sweep()
+      .then((r) => r.expired.length && app.log.info({ expired: r.expired }, 'released stale reservations'))
+      .catch((err) => app.log.error({ err }, 'reservation sweep failed'));
+  }, 60_000);
+  sweeper.unref();
+
   const shutdown = async (signal: string) => {
     app.log.info({ signal }, 'shutting down');
+    clearInterval(sweeper);
     await app.close();
     db.close();
     process.exit(0);

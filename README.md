@@ -14,7 +14,7 @@ npm test               # offline test suite
 npm run dev            # http://localhost:3000/healthz
 ```
 
-## API (stage 1)
+## API (stages 1–2)
 
 | Method | Path | Who |
 |---|---|---|
@@ -27,6 +27,23 @@ npm run dev            # http://localhost:3000/healthz
 | POST / PUT / DELETE | `/v1/carts/{id}/items[/{variantId}]` | owner or `X-Cart-Token` |
 | POST | `/v1/carts/{id}/merge` (guest cart into the customer's cart) | customer + `X-Cart-Token` |
 | GET / POST / PATCH / DELETE | `/v1/admin/products…`, `/v1/admin/variants/{id}`, `/v1/admin/categories…` | admin |
+| POST | `/v1/carts/{id}/checkout` with `Idempotency-Key` → pending order, stock reserved, Stripe Checkout URL, `order_token` | owner or `X-Cart-Token` |
+| GET | `/v1/me/orders`, `/v1/orders/{id}` | owner, admin, or `X-Order-Token` |
+| POST | `/v1/webhooks/stripe` (signed with `STRIPE_WEBHOOK_SECRET`) | Stripe |
+| GET / POST | `/v1/admin/orders?status=&email=&cursor=`, `/v1/admin/orders/{id}`, `…/fulfil`, `…/cancel` | admin |
+
+### Checkout flow
+
+1. `POST /v1/carts/{id}/checkout` (header `Idempotency-Key: <uuid>`) re-prices the cart, snapshots it into an
+   order and reserves stock in one transaction, then opens a Stripe Checkout Session (test mode). Redirect the
+   shopper to `checkout_url`. Retrying with the same key returns the same response.
+2. Stripe calls `POST /v1/webhooks/stripe`. A verified `checkout.session.completed` marks the order `paid`
+   and turns the reservation into a sale; `checkout.session.expired` releases it. Duplicates are no-ops.
+3. Unpaid reservations are released after `CHECKOUT_RESERVATION_MINUTES` by a background sweep even if the
+   webhook never arrives. Admins fulfil paid orders or cancel them (pending: release; paid: refund + restock).
+
+Local webhook testing with the free Stripe CLI and a test key:
+`stripe listen --forward-to localhost:3000/v1/webhooks/stripe` (put the printed `whsec_…` in `.env`).
 
 Errors are always `{"error": {"code", "message", "details?"}}`. Money is integer minor units.
 

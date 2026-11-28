@@ -40,22 +40,22 @@ describe('config', () => {
 describe('database', () => {
   it('migrates once and is idempotent', () => {
     const db = openDatabase(':memory:');
-    expect(migrate(db)).toEqual([1]);
+    expect(migrate(db)).toEqual([1, 2]);
     expect(migrate(db)).toEqual([]);
     const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all() as { name: string }[]).map(
       (t) => t.name,
     );
-    expect(tables).toEqual(expect.arrayContaining(['users', 'categories', 'products', 'variants', 'carts', 'cart_items']));
+    expect(tables).toEqual(expect.arrayContaining(['users', 'categories', 'products', 'variants', 'carts', 'cart_items', 'orders', 'order_items', 'order_events', 'stripe_events', 'idempotency_keys']));
     expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
   });
 
   it('rolls back a failing migration', () => {
     const db = openDatabase(':memory:');
     migrate(db);
-    expect(() => migrate(db, [{ id: 2, name: 'bad', sql: 'CREATE TABLE ok_t (x); CREATE TABLE broken (' }])).toThrow();
+    expect(() => migrate(db, [{ id: 99, name: 'bad', sql: 'CREATE TABLE ok_t (x); CREATE TABLE broken (' }])).toThrow();
     const exists = db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'ok_t'").get();
     expect(exists).toBeUndefined();
-    expect(db.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get()).toEqual({ n: 1 });
+    expect(db.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get()).toEqual({ n: 2 });
   });
 
   it('enforces stock invariants in the schema', () => {

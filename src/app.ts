@@ -10,6 +10,10 @@ import { cartRoutes } from './modules/cart/routes.js';
 import { CartService } from './modules/cart/service.js';
 import { catalogRoutes } from './modules/catalog/routes.js';
 import { CatalogService } from './modules/catalog/service.js';
+import { orderRoutes } from './modules/orders/routes.js';
+import { OrderService } from './modules/orders/service.js';
+import { StripeGateway, type PaymentGateway } from './modules/payments/gateway.js';
+import { stripeWebhookRoutes } from './modules/webhooks/routes.js';
 
 export interface AppOptions {
   config: Config;
@@ -17,12 +21,18 @@ export interface AppOptions {
   clock?: () => Date;
   passwordCost?: PasswordCost;
   logger?: FastifyServerOptions['logger'];
+  /**
+   * Payment provider. Defaults to the Stripe test-mode client when STRIPE_SECRET_KEY is set;
+   * `null` disables checkout. Tests inject an in-memory fake.
+   */
+  gateway?: PaymentGateway | null;
 }
 
 export interface Services {
   auth: AuthService;
   catalog: CatalogService;
   carts: CartService;
+  orders: OrderService;
 }
 
 declare module 'fastify' {
@@ -38,10 +48,18 @@ export function buildApp(opts: AppOptions): FastifyInstance {
     clock: opts.clock ?? (() => new Date()),
     ...(opts.passwordCost ? { passwordCost: opts.passwordCost } : {}),
   };
+  const gateway =
+    opts.gateway !== undefined
+      ? opts.gateway
+      : opts.config.STRIPE_SECRET_KEY
+        ? new StripeGateway(opts.config.STRIPE_SECRET_KEY, opts.config.STRIPE_API_BASE)
+        : null;
+  const carts = new CartService(deps);
   const services: Services = {
     auth: new AuthService(deps),
     catalog: new CatalogService(deps),
-    carts: new CartService(deps),
+    carts,
+    orders: new OrderService(deps, carts, gateway),
   };
 
   const app = Fastify({
@@ -85,6 +103,13 @@ export function buildApp(opts: AppOptions): FastifyInstance {
     await v1.register(authRoutes, { auth: services.auth });
     await v1.register(catalogRoutes, { catalog: services.catalog });
     await v1.register(cartRoutes, { carts: services.carts });
+    await v1.register(orderRoutes, { orders: services.orders });
+    await v1.register(stripeWebhookRoutes, {
+      orders: services.orders,
+      secret: opts.config.STRIPE_WEBHOOK_SECRET,
+      toleranceSeconds: opts.config.STRIPE_WEBHOOK_TOLERANCE_SECONDS,
+      nowSeconds: () => Math.floor(deps.clock().getTime() / 1000),
+    });
   }, { prefix: '/v1' });
 
   return app;

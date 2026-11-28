@@ -2,6 +2,8 @@ import type { FastifyInstance, InjectOptions } from 'fastify';
 import { buildApp } from '../src/app.js';
 import { loadConfig, type Config } from '../src/config.js';
 import { migrate, openDatabase, type DB } from '../src/db/index.js';
+import type { PaymentGateway } from '../src/modules/payments/gateway.js';
+import { FakeGateway, WEBHOOK_SECRET, signed } from './fakes.js';
 
 export const TEST_SECRET = 'test-secret-test-secret-test-secret-123';
 export const FAST_COST = { N: 1024, r: 8, p: 1 };
@@ -19,6 +21,9 @@ export interface TestCtx {
   db: DB;
   config: Config;
   clock: FakeClock;
+  gateway: FakeGateway;
+  /** Delivers a correctly signed Stripe webhook (or a tampered one via `header`). */
+  webhook: (payload: unknown, opts?: { header?: string }) => Promise<{ status: number; body: any; headers: Record<string, unknown> }>;
   req: (opts: InjectOptions & { token?: string; cartToken?: string }) => Promise<{ status: number; body: any; headers: Record<string, unknown> }>;
   adminToken: () => Promise<string>;
   customer: (email?: string) => Promise<{ token: string; id: string }>;
@@ -29,12 +34,22 @@ export function testConfig(overrides: Record<string, string> = {}): Config {
   return loadConfig({ NODE_ENV: 'test', JWT_SECRET: TEST_SECRET, DATABASE_PATH: ':memory:', ...overrides });
 }
 
-export async function makeApp(overrides: Record<string, string> = {}): Promise<TestCtx> {
-  const config = testConfig(overrides);
+export async function makeApp(
+  overrides: Record<string, string> = {},
+  opts: { gateway?: PaymentGateway | null } = {},
+): Promise<TestCtx> {
+  const config = testConfig({ STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET, ...overrides });
   const db = openDatabase(':memory:');
   migrate(db);
   const clock = new FakeClock();
-  const app = buildApp({ config, db, clock: clock.now, passwordCost: FAST_COST });
+  const gateway = new FakeGateway();
+  const app = buildApp({
+    config,
+    db,
+    clock: clock.now,
+    passwordCost: FAST_COST,
+    gateway: opts.gateway === undefined ? gateway : opts.gateway,
+  });
   await app.ready();
 
   const req: TestCtx['req'] = async ({ token, cartToken, headers, ...opts }) => {
@@ -75,7 +90,17 @@ export async function makeApp(overrides: Record<string, string> = {}): Promise<T
     return { token: res.body.access_token as string, id: res.body.user.id as string };
   };
 
-  return { app, db, config, clock, req, adminToken, customer, close: async () => { await app.close(); db.close(); } };
+  const webhook: TestCtx['webhook'] = async (payload, o = {}) => {
+    const s = signed(payload, clock.ms);
+    return req({
+      method: 'POST',
+      url: '/v1/webhooks/stripe',
+      headers: { 'content-type': 'application/json; charset=utf-8', 'stripe-signature': o.header ?? s.header },
+      payload: s.body,
+    });
+  };
+
+  return { app, db, config, clock, gateway, webhook, req, adminToken, customer, close: async () => { await app.close(); db.close(); } };
 }
 
 /** Creates an active product through the admin API and returns the admin view. */

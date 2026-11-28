@@ -1,7 +1,8 @@
 # Architecture
 
 `headless-commerce` is an API-only store backend: any storefront (Next.js, mobile app, static site)
-talks to it over JSON. Stage 1 covers the core: catalogue, customers, carts.
+talks to it over JSON. Stage 1 covers the core (catalogue, customers, carts); stage 2 adds orders, inventory reservation,
+Stripe test-mode checkout and webhooks.
 
 ## Stack
 
@@ -25,7 +26,27 @@ src/
     auth/           register, login, /me, bearer auth hook, admin guard
     catalog/        categories (tree), products, variants, storefront + admin views
     cart/           guest + customer carts, live pricing, merge on login
+    orders/         checkout, order state machine, stock reserve/commit/release, sweeper, admin actions
+    payments/       PaymentGateway interface, fetch-based Stripe client (test keys only), webhook signatures
+    webhooks/       POST /webhooks/stripe with a route-scoped raw-body parser
 ```
+
+## Order lifecycle
+
+| From | To | Trigger |
+|---|---|---|
+| pending_payment | paid | `checkout.session.completed` (paid) or `async_payment_succeeded` |
+| pending_payment | expired | `checkout.session.expired`, or the sweeper after the payment window + 5 min |
+| pending_payment | cancelled | admin cancel, `async_payment_failed`, Stripe error while opening the session |
+| expired / cancelled | paid | late payment (stock re-taken if still available, else flagged) |
+| paid | fulfilled | admin fulfil |
+| paid | refunded | admin cancel (refund + restock) or `charge.refunded` |
+| fulfilled | refunded | `charge.refunded` |
+
+Stock moves with the order (`orders.stock_state`): `reserved` at checkout (`stock_reserved += q`),
+`committed` on payment (`on_hand -= q`, `reserved -= q`), `released` on expiry/cancel, `restocked`
+when an admin cancels a paid order. Every status change is a compare-and-set on the old status and
+is written to `order_events`.
 
 ## Key decisions
 
@@ -41,11 +62,16 @@ src/
 | Admin edits | `version` column for optimistic concurrency; `stock_adjustment` for relative changes | Two admins cannot silently overwrite each other |
 | Deletion | Products are archived, never deleted | Carts and orders keep valid references |
 | Pagination | Keyset cursors on (sort key, id) | Stable under inserts, O(log n) |
+| Checkout | Order snapshot + stock reservation in one SQLite transaction; reservation is a guarded `UPDATE … WHERE on_hand - reserved >= q` | The last unit is sold once even under concurrent checkouts |
+| Idempotency | `Idempotency-Key` required on checkout, stored per cart with a request hash; same key + same body replays, different body is 422; provider calls carry their own keys (`checkout_<order>`, `refund_<order>`) | Network retries never create a second order, session or refund |
+| Stripe client | Small fetch client behind a `PaymentGateway` interface, no SDK; constructor refuses non-test keys; `STRIPE_API_BASE` can point at stripe-mock | Tests use an in-memory fake, fully offline; impossible to charge real cards |
+| Webhooks | Raw-body route, HMAC-SHA256 over `t.body`, constant-time compare, 5-minute tolerance, multiple `v1` accepted; events de-duplicated in `stripe_events`; failures recorded and returned as 500 so Stripe retries; `livemode` events ignored | At-least-once delivery, replay protection, secret rolling |
+| Late payments | `expired`/`cancelled` → `paid` allowed; stock re-taken if available, otherwise the order is flagged `paid_without_stock` | Real money is never silently dropped; a human decides |
+| Amount check | A completed session whose amount/currency differs from the order is not marked paid and is flagged | Defends against tampered or misrouted sessions |
+| Refunds | Admin cancel of a paid order refunds and restocks; refunds made in the Stripe dashboard only change status | Goods may already be with the customer |
 | Pricing | Carts are priced live; lines that can no longer be fulfilled carry an `issue` and are excluded from totals | The checkout never charges a stale price |
 
 ## Coming next
 
-- Stage 2: orders, stock reservation at checkout, Stripe **test-mode** Checkout Sessions,
-  signed + idempotent webhooks, reservation expiry, refunds/cancellation.
 - Stage 3: admin dashboard and a small reference storefront.
 - Stage 4: demo data, Docker, full README.

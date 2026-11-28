@@ -37,6 +37,25 @@ export const ConfigSchema = z
       'STRIPE_WEBHOOK_SECRET must start with whsec_',
     ),
     PUBLIC_BASE_URL: z.string().url().default('http://localhost:3000'),
+    /** Base URL of the Stripe API; point it at stripe-mock for local runs. */
+    STRIPE_API_BASE: z.string().url().default('https://api.stripe.com'),
+    /** Seconds of clock skew accepted on a webhook signature (Stripe's default is 300). */
+    STRIPE_WEBHOOK_TOLERANCE_SECONDS: z.coerce.number().int().min(1).max(3600).default(300),
+    /** Stock is held this long for an unpaid order; Stripe allows 30 minutes to 24 hours. */
+    CHECKOUT_RESERVATION_MINUTES: z.coerce.number().int().min(30).max(24 * 60).default(30),
+    /** Where Stripe sends the shopper back; defaults derive from STOREFRONT_URL. */
+    STOREFRONT_URL: z.string().url().default('http://localhost:5173'),
+    /** Extra origins a client may pass as success_url / cancel_url (comma-separated). */
+    ALLOWED_REDIRECT_ORIGINS: z
+      .string()
+      .optional()
+      .transform((v) =>
+        (v ?? '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+      )
+      .pipe(z.array(z.string().url())),
   })
   .refine((c) => (c.ADMIN_EMAIL === undefined) === (c.ADMIN_PASSWORD === undefined), {
     message: 'ADMIN_EMAIL and ADMIN_PASSWORD must be set together',

@@ -102,14 +102,20 @@ export class CartService {
    * all look the same (404 / 410) so cart ids cannot be probed.
    */
   resolve(cartId: string, access: CartAccess): CartRow {
+    const cart = this.findAccessible(cartId, access);
+    if (cart.status !== 'open') throw conflict('cart_closed', `Cart is ${cart.status}`);
+    if (cart.expires_at <= isoNow(this.deps)) throw conflict('cart_expired', 'Cart has expired');
+    return cart;
+  }
+
+  /** Ownership check only, whatever the cart's status (used to replay an idempotent checkout). */
+  findAccessible(cartId: string, access: CartAccess): CartRow {
     const cart = this.db.prepare('SELECT * FROM carts WHERE id = ?').get(cartId) as CartRow | undefined;
     if (!cart) throw notFound('Cart');
     const owns = cart.user_id
       ? access.userId === cart.user_id
       : Boolean(access.token) && cart.token_hash === hashToken(access.token!);
     if (!owns) throw notFound('Cart');
-    if (cart.status !== 'open') throw conflict('cart_closed', `Cart is ${cart.status}`);
-    if (cart.expires_at <= isoNow(this.deps)) throw conflict('cart_expired', 'Cart has expired');
     return cart;
   }
 

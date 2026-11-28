@@ -82,4 +82,86 @@ CREATE TABLE cart_items (
 );
 `,
   },
+  {
+    id: 2,
+    name: 'orders_payments_webhooks',
+    sql: `
+CREATE TABLE orders (
+  id                         TEXT PRIMARY KEY,
+  seq                        INTEGER NOT NULL UNIQUE,
+  number                     TEXT NOT NULL UNIQUE,
+  user_id                    TEXT REFERENCES users(id) ON DELETE SET NULL,
+  cart_id                    TEXT NOT NULL REFERENCES carts(id),
+  email                      TEXT NOT NULL,
+  status                     TEXT NOT NULL CHECK (status IN ('pending_payment', 'paid', 'fulfilled', 'cancelled', 'expired', 'refunded')),
+  currency                   TEXT NOT NULL,
+  subtotal                   INTEGER NOT NULL CHECK (subtotal >= 0),
+  tax                        INTEGER NOT NULL CHECK (tax >= 0),
+  total                      INTEGER NOT NULL CHECK (total = subtotal + tax),
+  access_token_hash          TEXT NOT NULL,
+  stripe_checkout_session_id TEXT UNIQUE,
+  stripe_payment_intent_id   TEXT,
+  checkout_url               TEXT,
+  reservation_expires_at     TEXT NOT NULL,
+  stock_state                TEXT NOT NULL CHECK (stock_state IN ('reserved', 'committed', 'released', 'restocked')),
+  attention                  TEXT,
+  paid_at                    TEXT,
+  fulfilled_at               TEXT,
+  created_at                 TEXT NOT NULL,
+  updated_at                 TEXT NOT NULL
+);
+CREATE INDEX orders_user_created ON orders (user_id, created_at DESC, id DESC);
+CREATE INDEX orders_status_created ON orders (status, created_at DESC, id DESC);
+CREATE INDEX orders_created ON orders (created_at DESC, id DESC);
+CREATE INDEX orders_pending_expiry ON orders (reservation_expires_at) WHERE status = 'pending_payment';
+CREATE INDEX orders_payment_intent ON orders (stripe_payment_intent_id);
+
+-- Line snapshots: an order never changes when the catalogue does.
+CREATE TABLE order_items (
+  order_id     TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  variant_id   TEXT NOT NULL REFERENCES variants(id) ON DELETE RESTRICT,
+  sku          TEXT NOT NULL,
+  product_name TEXT NOT NULL,
+  title        TEXT NOT NULL,
+  unit_amount  INTEGER NOT NULL CHECK (unit_amount >= 0),
+  quantity     INTEGER NOT NULL CHECK (quantity >= 1),
+  line_total   INTEGER NOT NULL CHECK (line_total = unit_amount * quantity),
+  PRIMARY KEY (order_id, variant_id)
+);
+
+-- Append-only audit trail of status changes.
+CREATE TABLE order_events (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id    TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  from_status TEXT,
+  to_status   TEXT NOT NULL,
+  reason      TEXT NOT NULL,
+  actor       TEXT NOT NULL,
+  at          TEXT NOT NULL
+);
+CREATE INDEX order_events_order ON order_events (order_id, id);
+
+-- Webhook de-duplication: Stripe delivers at-least-once.
+CREATE TABLE stripe_events (
+  id           TEXT PRIMARY KEY,
+  type         TEXT NOT NULL,
+  received_at  TEXT NOT NULL,
+  processed_at TEXT,
+  attempts     INTEGER NOT NULL DEFAULT 0,
+  outcome      TEXT,
+  error        TEXT
+);
+
+-- Idempotent POST /checkout: same key + same body replays the stored response.
+CREATE TABLE idempotency_keys (
+  scope        TEXT NOT NULL,
+  key          TEXT NOT NULL,
+  request_hash TEXT NOT NULL,
+  status_code  INTEGER,
+  response     TEXT,
+  created_at   TEXT NOT NULL,
+  PRIMARY KEY (scope, key)
+);
+`,
+  },
 ];
