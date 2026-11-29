@@ -8,7 +8,7 @@ At most one stage per run and 2 per Tehran day (task runs 09:00 / 17:00 Tehran),
 - [x] Stage 2 — checkout, Stripe test mode, webhooks, inventory/orders (2026-11-28 Tehran) — 101 tests passed
 - [x] Stage 3 — admin dashboard + reference storefront (2026-11-29 Tehran) — 148 tests passed
 - [x] Stage 4a — final pass: seed, build, Docker files, CI, final README (2026-11-29 Tehran, 17:00 run) — 151 tests passed
-- [ ] Stage 4b — publication (public repo mr-mohamad-mr/headless-commerce, profile README Featured projects)
+- [ ] Stage 4b — **PUBLICATION PENDING** (2026-11-29: the GitHub connector has no repo-create endpoint; asked Mamad to create the empty public repo mr-mohamad-mr/headless-commerce) — publication (public repo mr-mohamad-mr/headless-commerce, profile README Featured projects)
 
 ## Stage 1 — 2026-11-28 (Tehran)
 Stack: Node 22, TypeScript strict, Fastify 5, zod 4, better-sqlite3 (WAL, FKs), vitest 5. Run: `npm test`, `npm run typecheck`, `npm run dev`.
@@ -60,3 +60,6 @@ Honest limits: **Docker was not available in the sandbox, so the image and compo
 ## Notes for stage 4b (publication)
 - Load _system/github-cli; run apicall with credentials provider github. Check `user_me`, then try `repo_create` (name headless-commerce, public). If it can't create (App lacks permission), ask Mamad to create an empty public repo mr-mohamad-mr/headless-commerce and log PUBLICATION PENDING here; later runs only check whether it exists.
 - Push with git (remote https, credentials github), verify public via `repo_get` (private=false), then add a Featured projects entry in mr-mohamad-mr/mr-mohamad-mr README (read it first, edit minimally). Then final email + Persian message, and cancel the task (scheduled_task cancel with no task_id).
+
+## Publication status
+- 2026-11-29 17:00 Tehran: PUBLICATION PENDING. `repo_get mr-mohamad-mr/headless-commerce` → 404; the connector (App installed on mr-mohamad-mr, all repos) offers no repository-creation call. Mamad was asked to create an empty public repo with that exact name. Next run: check `repo_get`; if it exists, do NOT recreate: push `main` (git, credentials github), verify `private=false`, add to Featured projects in mr-mohamad-mr/mr-mohamad-mr README, final email + message, cancel the task. If it still 404s, say nothing new (one gentle reminder at most).
