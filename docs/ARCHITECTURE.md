@@ -70,8 +70,13 @@ is written to `order_events`.
 | Amount check | A completed session whose amount/currency differs from the order is not marked paid and is flagged | Defends against tampered or misrouted sessions |
 | Refunds | Admin cancel of a paid order refunds and restocks; refunds made in the Stripe dashboard only change status | Goods may already be with the customer |
 | Pricing | Carts are priced live; lines that can no longer be fulfilled carry an `issue` and are excluded from totals | The checkout never charges a stale price |
+| Front-end | Plain ES modules in `public/admin` and `public/shop`, served by `@fastify/static`; DOM built with `textContent` only (no `innerHTML`); no build step | Nothing to compile or audit; catalogue text can never inject markup |
+| Page security | CSP `default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'`, `X-Frame-Options: DENY`, `no-cache`; admin token in `sessionStorage` | No inline code to allow; a stolen page cannot be framed; tokens vanish with the tab |
+| CORS | Off unless `CORS_ORIGINS` lists exact origins; no wildcard, no cookies anywhere | External storefronts work without opening the API to every site |
+| Dev payments | `DevGateway` behind `ENABLE_DEV_GATEWAY`; its pay page calls the same `handleStripeEvent` a webhook uses; config refuses it in production or next to a Stripe key | A full demo without a Stripe account, impossible to enable by accident in production |
+| Admin stats | One read-only service computed in SQL; revenue = `paid`/`fulfilled` orders by `paid_at` | Refunded and unpaid orders never inflate revenue |
+| Redirect allow-list | `STOREFRONT_URL`, `PUBLIC_BASE_URL` and `ALLOWED_REDIRECT_ORIGINS` | The bundled storefront works out of the box; still no open redirect |
 
 ## Coming next
 
-- Stage 3: admin dashboard and a small reference storefront.
-- Stage 4: demo data, Docker, full README.
+- Stage 4: demo data, Docker, full README, publication.

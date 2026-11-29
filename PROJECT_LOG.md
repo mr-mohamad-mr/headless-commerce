@@ -6,7 +6,7 @@ At most one stage per run and 2 per Tehran day (task runs 09:00 / 17:00 Tehran),
 ## Status
 - [x] Stage 1 — architecture + backend core (2026-11-28 Tehran) — 57 tests passed
 - [x] Stage 2 — checkout, Stripe test mode, webhooks, inventory/orders (2026-11-28 Tehran) — 101 tests passed
-- [ ] Stage 3 — admin/frontend
+- [x] Stage 3 — admin dashboard + reference storefront (2026-11-29 Tehran) — 148 tests passed
 - [ ] Stage 4 — final pass + publication (public repo mr-mohamad-mr/headless-commerce, profile README Featured projects)
 
 ## Stage 1 — 2026-11-28 (Tehran)
@@ -34,11 +34,22 @@ Mutation checks (each reverted): removing the reservation guard fails 1 test; di
 Smoke (real sockets, local mock Stripe on 127.0.0.1): checkout → StripeGateway sent form-encoded session with idempotency key and sk_test_ bearer; signed webhook → paid, stock 3→1 reserved 0; redelivery → duplicate; bad signature → 400; `sk_live_` refused at startup.
 Decisions: no `stripe` npm SDK (fetch client is ~100 lines, no dependency); dashboard refunds don't restock; idempotency stored response contains the guest order token for 24 h (documented trade-off for exact replay).
 
-## Notes for stage 3 (admin + frontend)
-- Keep it dependency-light and free: serve a static admin SPA + small reference storefront from Fastify (`@fastify/static`, MIT) under `/admin` and `/shop`, plain TypeScript/ES modules or a tiny build (esbuild, free). No paid UI kits.
-- Admin: login (existing `/v1/auth/login`), product list/search with status filter, create/edit product + variants (expected_version conflicts shown), stock adjustment, category tree, orders table (status/email filters, cursor "load more"), order detail with events timeline + `attention` badge, fulfil/cancel buttons with confirm.
-- Add `GET /v1/admin/stats` (orders by status, revenue paid last 7/30 days in minor units, low-stock variants `available <= LOW_STOCK_THRESHOLD`) with tests.
-- Storefront: product grid, product page with variant picker, guest cart via `cart_token` in localStorage, checkout button → `checkout_url` (fake gateway in dev when no key: consider a `DevGateway` that returns a local `/shop/dev-pay/{session}` page which posts a signed test webhook — only when NODE_ENV=development and no STRIPE key; never in production), success page reading `/v1/orders/{id}` with `X-Order-Token`.
-- Security: CSP header for the static pages, admin token in memory/sessionStorage, CORS config (`CORS_ORIGINS`) for external storefronts.
-- Tests: static routes served, CSP present, stats endpoint numbers, DevGateway disabled in production/test-with-key, any new service logic. Keep the suite offline and green several times.
-- Stage 4 then: demo seed script, Dockerfile (multi-stage, non-root, node:22-slim, volume for SQLite), docker-compose with optional stripe-mock, final README, publish.
+## Stage 3 — 2026-11-29 (Tehran, 09:00 run)
+Built:
+- `GET /v1/admin/stats` (`modules/admin`): orders by status (zero-filled), paid+fulfilled revenue for the trailing 7/30 days by `paid_at`, orders needing attention, low-stock variants (`available <= LOW_STOCK_THRESHOLD`, active products/variants only, top 50 + total). All SQL, minor units.
+- Config: `LOW_STOCK_THRESHOLD`, `CORS_ORIGINS` (exact origins, no wildcard), `ENABLE_DEV_GATEWAY` (refused in production or alongside a Stripe key). Redirect allow-list now also includes `PUBLIC_BASE_URL`.
+- `plugins/cors.ts` (explicit allow-list, preflight 204, exposes `Idempotent-Replayed`) and `plugins/static.ts` (`@fastify/static`, strict CSP with no inline code, `X-Frame-Options: DENY`, `no-cache`; `/` → `/shop/`, `/admin` → `/admin/`).
+- `DevGateway` + `/v1/dev/sessions/{id}` (+`/pay`): local payment simulator that feeds `handleStripeEvent`; only registered when that gateway is active.
+- `public/admin` (login, dashboard, products list/search/filter/load-more, product + variant editor with stock adjustment and version-conflict handling, orders list/detail/history/fulfil/cancel-refund with confirm, categories tree) and `public/shop` (catalogue, product page, guest cart, checkout with one Idempotency-Key per attempt, dev-pay page, success page polling until paid). Plain ES modules, DOM built via `textContent`, no build step.
+Tests: `npm test` → **148 passed** (previous 101 + admin-stats 7, web/CORS/CSP/config 9, dev-gateway 8, ui-shop 7, ui-admin 16). 6 consecutive green runs after the final code change; `tsc --noEmit` clean. UI tests run the real browser scripts in jsdom against the in-process app (fetch bound to `app.inject`), fully offline. Added devDependency jsdom, dependency @fastify/static.
+Mutation checks (each reverted): dropping `requireAdmin` on stats fails 1; CORS accepting any origin fails 1; counting refunded orders as revenue fails 1; switching the DOM helper to HTML insertion fails 2.
+Smoke (real server, dev gateway): pages 200 with CSP, `/admin` 301, traversal blocked (403), CORS header for the allowed origin, checkout → dev session → pay → paid → stats revenue 1500 and low stock; `NODE_ENV=production` with the dev gateway refuses to start.
+Not done / honest limits: the pages were exercised in jsdom only, not eyeballed in a real browser (CSS unreviewed visually); storefront is guest-checkout only (no customer login UI); the two `common.js` copies are kept identical by a test.
+
+## Notes for stage 4 (final pass + publication)
+- Demo seed script (`npm run seed`): idempotent, categories + ~12 products with variants, a few orders in different statuses via the services; refuse to run when NODE_ENV=production.
+- Dockerfile (multi-stage, node:22-slim, non-root, SQLite volume at /data, HEALTHCHECK on /healthz, copies `public/`), `.dockerignore`, docker-compose.yml (app + volume; optional stripe-mock profile). better-sqlite3 needs prebuilt binaries or build tools in the build stage. Docker may not be available in the sandbox: say so honestly if the image could not be built; at least lint the files.
+- `npm run build` + `node dist/...` check: `findPublicDir` walks up from `dist/src/plugins`; verify it works compiled (and that `start` script decision, tsx vs dist, is documented).
+- Final README: features, architecture diagram (text), API table, security notes, test count, screenshots optional (only if really taken), author facts (Mamad Mirza, full-stack developer, London UK, 2–3 years, no degree claim, $20/h, GitHub, LaborX). GitHub Actions CI workflow (npm ci, typecheck, test) is free.
+- Optionally take real screenshots with a browser task of /shop and /admin to review CSS.
+- Run full tests ≥5 times, then publish: create public repo mr-mohamad-mr/headless-commerce via github connector, push, verify public, add to Featured projects in mr-mohamad-mr/mr-mohamad-mr README; on failure ask Mamad to create the empty repo and log PUBLICATION PENDING. After confirmation: final email + message, cancel the task.

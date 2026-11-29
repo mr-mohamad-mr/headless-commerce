@@ -142,6 +142,10 @@ export class OrderService {
     throw notFound('Order');
   }
 
+  getBySessionId(sessionId: string): OrderRow | undefined {
+    return this.db.prepare('SELECT * FROM orders WHERE stripe_checkout_session_id = ?').get(sessionId) as OrderRow | undefined;
+  }
+
   list(q: { userId?: string; status?: OrderStatus; email?: string; limit?: number; cursor?: string }) {
     const limit = q.limit ?? 20;
     const where: string[] = [];
@@ -187,7 +191,7 @@ export class OrderService {
     } catch {
       throw badRequest('invalid_redirect_url', 'Redirect URL must be absolute');
     }
-    const allowed = new Set([storefront.origin, ...this.deps.config.ALLOWED_REDIRECT_ORIGINS.map((o) => new URL(o).origin)]);
+    const allowed = new Set([storefront.origin, new URL(this.deps.config.PUBLIC_BASE_URL).origin, ...this.deps.config.ALLOWED_REDIRECT_ORIGINS.map((o) => new URL(o).origin)]);
     // Only known origins: otherwise the API becomes an open redirect wearing Stripe's domain.
     if (!allowed.has(url.origin)) throw badRequest('redirect_not_allowed', `Redirects to ${url.origin} are not allowed`);
     return given;

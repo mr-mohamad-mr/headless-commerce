@@ -4,15 +4,21 @@ import type { Deps } from './context.js';
 import type { DB } from './db/index.js';
 import { AppError } from './lib/errors.js';
 import type { PasswordCost } from './lib/password.js';
+import { adminRoutes } from './modules/admin/routes.js';
+import { AdminService } from './modules/admin/service.js';
 import { authPlugin, authRoutes } from './modules/auth/routes.js';
 import { AuthService } from './modules/auth/service.js';
 import { cartRoutes } from './modules/cart/routes.js';
 import { CartService } from './modules/cart/service.js';
 import { catalogRoutes } from './modules/catalog/routes.js';
 import { CatalogService } from './modules/catalog/service.js';
+import { devRoutes } from './modules/dev/routes.js';
 import { orderRoutes } from './modules/orders/routes.js';
 import { OrderService } from './modules/orders/service.js';
+import { DevGateway } from './modules/payments/dev-gateway.js';
 import { StripeGateway, type PaymentGateway } from './modules/payments/gateway.js';
+import { corsPlugin } from './plugins/cors.js';
+import { findPublicDir, staticPlugin } from './plugins/static.js';
 import { stripeWebhookRoutes } from './modules/webhooks/routes.js';
 
 export interface AppOptions {
@@ -26,6 +32,8 @@ export interface AppOptions {
    * `null` disables checkout. Tests inject an in-memory fake.
    */
   gateway?: PaymentGateway | null;
+  /** Directory holding `admin/` and `shop/`. Defaults to the repo's ./public; `null` serves no pages. */
+  publicDir?: string | null;
 }
 
 export interface Services {
@@ -33,6 +41,7 @@ export interface Services {
   catalog: CatalogService;
   carts: CartService;
   orders: OrderService;
+  admin: AdminService;
 }
 
 declare module 'fastify' {
@@ -53,13 +62,16 @@ export function buildApp(opts: AppOptions): FastifyInstance {
       ? opts.gateway
       : opts.config.STRIPE_SECRET_KEY
         ? new StripeGateway(opts.config.STRIPE_SECRET_KEY, opts.config.STRIPE_API_BASE)
-        : null;
+        : opts.config.ENABLE_DEV_GATEWAY
+          ? new DevGateway(opts.config.PUBLIC_BASE_URL)
+          : null;
   const carts = new CartService(deps);
   const services: Services = {
     auth: new AuthService(deps),
     catalog: new CatalogService(deps),
     carts,
     orders: new OrderService(deps, carts, gateway),
+    admin: new AdminService(deps),
   };
 
   const app = Fastify({
@@ -93,6 +105,11 @@ export function buildApp(opts: AppOptions): FastifyInstance {
     return payload;
   });
 
+  corsPlugin(app, opts.config.CORS_ORIGINS);
+
+  const publicDir = opts.publicDir === undefined ? findPublicDir() : opts.publicDir;
+  if (publicDir) app.register(staticPlugin, { publicDir });
+
   app.get('/healthz', async () => {
     opts.db.prepare('SELECT 1').get();
     return { status: 'ok' };
@@ -104,6 +121,8 @@ export function buildApp(opts: AppOptions): FastifyInstance {
     await v1.register(catalogRoutes, { catalog: services.catalog });
     await v1.register(cartRoutes, { carts: services.carts });
     await v1.register(orderRoutes, { orders: services.orders });
+    await v1.register(adminRoutes, { admin: services.admin });
+    if (gateway instanceof DevGateway) await v1.register(devRoutes, { gateway, orders: services.orders });
     await v1.register(stripeWebhookRoutes, {
       orders: services.orders,
       secret: opts.config.STRIPE_WEBHOOK_SECRET,

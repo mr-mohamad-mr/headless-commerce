@@ -56,10 +56,35 @@ export const ConfigSchema = z
           .filter(Boolean),
       )
       .pipe(z.array(z.string().url())),
+    /** Variants with `available <= this` appear in the admin dashboard's low-stock list. */
+    LOW_STOCK_THRESHOLD: z.coerce.number().int().min(0).max(10_000).default(5),
+    /** Origins (comma-separated, exact match, no wildcard) allowed to call the API from a browser. */
+    CORS_ORIGINS: z
+      .string()
+      .optional()
+      .transform((v) =>
+        (v ?? '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+      )
+      .pipe(z.array(z.string().url())),
+    /**
+     * Local-only payment simulator: Checkout opens a dev page at /shop/dev-pay.html instead of
+     * Stripe. Opt-in, and refused in production or whenever a Stripe key is configured.
+     */
+    ENABLE_DEV_GATEWAY: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
   })
   .refine((c) => (c.ADMIN_EMAIL === undefined) === (c.ADMIN_PASSWORD === undefined), {
     message: 'ADMIN_EMAIL and ADMIN_PASSWORD must be set together',
     path: ['ADMIN_PASSWORD'],
+  })
+  .refine((c) => !c.ENABLE_DEV_GATEWAY || (c.NODE_ENV !== 'production' && c.STRIPE_SECRET_KEY === undefined), {
+    message: 'ENABLE_DEV_GATEWAY is only allowed outside production and without STRIPE_SECRET_KEY',
+    path: ['ENABLE_DEV_GATEWAY'],
   })
   .refine((c) => c.ADMIN_PASSWORD === undefined || c.ADMIN_PASSWORD.length >= 12, {
     message: 'ADMIN_PASSWORD must be at least 12 characters',
