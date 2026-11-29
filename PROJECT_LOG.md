@@ -7,7 +7,8 @@ At most one stage per run and 2 per Tehran day (task runs 09:00 / 17:00 Tehran),
 - [x] Stage 1 — architecture + backend core (2026-11-28 Tehran) — 57 tests passed
 - [x] Stage 2 — checkout, Stripe test mode, webhooks, inventory/orders (2026-11-28 Tehran) — 101 tests passed
 - [x] Stage 3 — admin dashboard + reference storefront (2026-11-29 Tehran) — 148 tests passed
-- [ ] Stage 4 — final pass + publication (public repo mr-mohamad-mr/headless-commerce, profile README Featured projects)
+- [x] Stage 4a — final pass: seed, build, Docker files, CI, final README (2026-11-29 Tehran, 17:00 run) — 151 tests passed
+- [ ] Stage 4b — publication (public repo mr-mohamad-mr/headless-commerce, profile README Featured projects)
 
 ## Stage 1 — 2026-11-28 (Tehran)
 Stack: Node 22, TypeScript strict, Fastify 5, zod 4, better-sqlite3 (WAL, FKs), vitest 5. Run: `npm test`, `npm run typecheck`, `npm run dev`.
@@ -46,10 +47,16 @@ Mutation checks (each reverted): dropping `requireAdmin` on stats fails 1; CORS 
 Smoke (real server, dev gateway): pages 200 with CSP, `/admin` 301, traversal blocked (403), CORS header for the allowed origin, checkout → dev session → pay → paid → stats revenue 1500 and low stock; `NODE_ENV=production` with the dev gateway refuses to start.
 Not done / honest limits: the pages were exercised in jsdom only, not eyeballed in a real browser (CSS unreviewed visually); storefront is guest-checkout only (no customer login UI); the two `common.js` copies are kept identical by a test.
 
-## Notes for stage 4 (final pass + publication)
-- Demo seed script (`npm run seed`): idempotent, categories + ~12 products with variants, a few orders in different statuses via the services; refuse to run when NODE_ENV=production.
-- Dockerfile (multi-stage, node:22-slim, non-root, SQLite volume at /data, HEALTHCHECK on /healthz, copies `public/`), `.dockerignore`, docker-compose.yml (app + volume; optional stripe-mock profile). better-sqlite3 needs prebuilt binaries or build tools in the build stage. Docker may not be available in the sandbox: say so honestly if the image could not be built; at least lint the files.
-- `npm run build` + `node dist/...` check: `findPublicDir` walks up from `dist/src/plugins`; verify it works compiled (and that `start` script decision, tsx vs dist, is documented).
-- Final README: features, architecture diagram (text), API table, security notes, test count, screenshots optional (only if really taken), author facts (Mamad Mirza, full-stack developer, London UK, 2–3 years, no degree claim, $20/h, GitHub, LaborX). GitHub Actions CI workflow (npm ci, typecheck, test) is free.
-- Optionally take real screenshots with a browser task of /shop and /admin to review CSS.
-- Run full tests ≥5 times, then publish: create public repo mr-mohamad-mr/headless-commerce via github connector, push, verify public, add to Featured projects in mr-mohamad-mr/mr-mohamad-mr README; on failure ask Mamad to create the empty repo and log PUBLICATION PENDING. After confirmation: final email + message, cancel the task.
+## Stage 4a — 2026-11-29 (Tehran, 17:00 run)
+Built:
+- `src/seed.ts` + `src/scripts/seed.ts` (`npm run seed`, `npm run seed:dist`): idempotent demo data through the real services with the in-memory dev gateway (never Stripe): 6 categories, 12 products (one draft), a demo customer, orders in every state (2 fulfilled, 2 paid, 1 refunded, 1 cancelled, 1 pending). Refuses `NODE_ENV=production`.
+- Build: `tsconfig.build.json` (src only → `dist/`), `npm start` = `node dist/server.js`, `start:tsx` for the loader. Verified the compiled server finds `public/` from the Docker-like layout (dist + public + node_modules), serves /shop/, answers webhook signature errors, and refuses an `sk_live_` key.
+- `Dockerfile` (multi-stage node:22-bookworm-slim, prod deps only, non-root, /data volume, HEALTHCHECK), `.dockerignore`, `docker-compose.yml` (demo: dev gateway + seed), `.github/workflows/ci.yml` (typecheck, build, test).
+- Final README (features, quick start, Docker, scripts, API, checkout flow, security notes, testing, author facts) and ARCHITECTURE updates (layout, decisions, known limits).
+Tests: `npm test` → **151 passed** in 15 files (previous 148 + seed 3). 6 consecutive green runs after the final change; `tsc --noEmit` and `npm run build` clean. Mutation checks (reverted): skipping the refund step in the seed fails 2 tests; publishing the draft product fails 1.
+Smoke (real compiled server): seed twice (second is a no-op), /healthz, /shop/ with CSP, /admin/, products list, admin login + stats (revenue 24800 over 4 orders, low stock 6), `NODE_ENV=production npm run seed:dist` refused.
+Honest limits: **Docker was not available in the sandbox, so the image and compose file were never built or run**; they were only YAML/syntax checked. Pages not reviewed in a real browser. A first cold run of the new seed test hit the 5 s default timeout once on a loaded machine; it has been fast (<0.5 s) on every run since.
+
+## Notes for stage 4b (publication)
+- Load _system/github-cli; run apicall with credentials provider github. Check `user_me`, then try `repo_create` (name headless-commerce, public). If it can't create (App lacks permission), ask Mamad to create an empty public repo mr-mohamad-mr/headless-commerce and log PUBLICATION PENDING here; later runs only check whether it exists.
+- Push with git (remote https, credentials github), verify public via `repo_get` (private=false), then add a Featured projects entry in mr-mohamad-mr/mr-mohamad-mr README (read it first, edit minimally). Then final email + Persian message, and cancel the task (scheduled_task cancel with no task_id).

@@ -1,23 +1,40 @@
 # headless-commerce
 
-A headless e-commerce API in TypeScript: catalogue, carts, Stripe **test-mode** checkout,
-inventory and orders, with an admin API, an admin dashboard and a small reference storefront.
-Work in progress; see `PROJECT_LOG.md`.
+[![CI](https://github.com/mr-mohamad-mr/headless-commerce/actions/workflows/ci.yml/badge.svg)](https://github.com/mr-mohamad-mr/headless-commerce/actions/workflows/ci.yml)
 
-> Payments run in Stripe **test mode only**. The app refuses to start with a live key.
+A headless e-commerce backend in TypeScript: catalogue, carts, **Stripe test-mode** checkout with signed and
+idempotent webhooks, inventory reservation, orders, an admin API and dashboard, and a small reference storefront.
+Any front end (Next.js, a mobile app, a static site) can use it over JSON.
+
+> Payments run in Stripe **test mode only**. The server refuses to start with a live key (`sk_live_…`, `rk_live_…`),
+> and no real key ever belongs in this repository. This is a portfolio project, not a hosted shop.
+
+## Features
+
+- **Catalogue**: category tree, products with variants (SKU, integer prices, attributes), draft/active/archived,
+  search and keyset pagination, optimistic concurrency on admin edits.
+- **Carts**: guest carts (secret token, only its hash is stored) and customer carts, live repricing, stock-aware,
+  guest→customer merge on login.
+- **Checkout**: order snapshot and stock reservation in one transaction, a guarded `UPDATE` so the last unit is sold once,
+  mandatory `Idempotency-Key`, Stripe Checkout Session in test mode, redirect allow-list.
+- **Webhooks**: raw-body HMAC-SHA256 verification with timestamp tolerance, event de-duplication, failures returned as
+  500 so Stripe retries, live-mode events ignored. Late payments, amount mismatches and refunds are handled and flagged
+  rather than lost.
+- **Inventory and orders**: `on_hand` / `reserved` with DB `CHECK` constraints, a compare-and-set order state machine with an
+  audit trail, a background sweeper that releases stale reservations.
+- **Admin**: product/variant/category management, order list, fulfil, cancel-with-refund, stats (revenue, low stock,
+  orders needing attention), a dashboard UI at `/admin/`.
+- **Reference storefront** at `/shop/` and a local **payment simulator** so the whole flow runs without a Stripe account.
+- **Quality**: strict TypeScript, zod on every input, 151 offline tests (Stripe is faked), CI on GitHub Actions,
+  multi-stage Docker image.
 
 ## Quick start
 
-```bash
-npm install
-cp .env.example .env   # set JWT_SECRET
-npm test               # offline test suite
-npm run dev            # http://localhost:3000/healthz
-```
-
-## Try it locally (no Stripe account needed)
+Requires Node 22+.
 
 ```bash
+git clone https://github.com/mr-mohamad-mr/headless-commerce.git
+cd headless-commerce
 npm install
 cat > .env <<'ENV'
 NODE_ENV=development
@@ -26,21 +43,43 @@ ADMIN_EMAIL=admin@example.com
 ADMIN_PASSWORD=change-me-admin-password
 ENABLE_DEV_GATEWAY=true
 ENV
-npm run dev
+npm run seed    # optional demo data: 12 products, a demo customer, orders in several states
+npm run dev     # http://localhost:3000
 ```
 
-- Storefront: <http://localhost:3000/shop/>. Checkout opens a local **payment simulator** (`ENABLE_DEV_GATEWAY`), whose
-  "Pay" button runs the same order logic as a verified Stripe webhook. It is refused in production and whenever a
-  Stripe key is set.
-- Admin dashboard: <http://localhost:3000/admin/>, signed in with the `ADMIN_EMAIL` / `ADMIN_PASSWORD` above.
-- With a Stripe **test** key instead, leave `ENABLE_DEV_GATEWAY` off and set `STRIPE_SECRET_KEY=sk_test_…` and
-  `STRIPE_WEBHOOK_SECRET` (see the Stripe CLI note below).
+- Storefront: <http://localhost:3000/shop/>. Checkout opens the local payment simulator, whose "Pay" button runs the same
+  order logic as a verified Stripe webhook. It is refused in production and whenever a Stripe key is set.
+- Admin dashboard: <http://localhost:3000/admin/>, signed in with `ADMIN_EMAIL` / `ADMIN_PASSWORD`.
+- Demo customer (after `npm run seed`): `demo.customer@example.com` / `demo-customer-password`.
+- With a Stripe **test** key instead: leave `ENABLE_DEV_GATEWAY` off and set `STRIPE_SECRET_KEY=sk_test_…` and
+  `STRIPE_WEBHOOK_SECRET` (see the Stripe CLI note below). `.env.example` lists every setting.
 
-The pages are plain ES modules (no build step, no framework) served from `public/` with a strict
-Content-Security-Policy (no inline script or style). They only use the public API, so they double as a worked example
-for your own storefront; set `CORS_ORIGINS` to call the API from another origin.
+### Docker
 
-## API (stages 1–3)
+```bash
+docker compose up --build   # demo mode: dev payment simulator + seeded data, http://localhost:3000/shop/
+```
+
+The image is multi-stage (`node:22-bookworm-slim`, production dependencies only, non-root user, SQLite on the `/data`
+volume, health check on `/healthz`). The compose file runs it as a demo; for a real test-mode setup set the Stripe
+variables and `ENABLE_DEV_GATEWAY=false`. Note: the Docker files could not be built in the sandbox this project was
+authored in (no Docker daemon); they follow the standard recipe, and CI builds and tests the TypeScript on every push.
+
+### Scripts
+
+| Script | What it does |
+|---|---|
+| `npm run dev` | tsx watch mode |
+| `npm run build` / `npm start` | compile to `dist/`, run `node dist/server.js` |
+| `npm test` | the full offline test suite (vitest) |
+| `npm run typecheck` | `tsc --noEmit` over `src` and `tests` |
+| `npm run seed` | idempotent demo data (refuses `NODE_ENV=production`) |
+
+The pages are plain ES modules (no build step, no framework) served from `public/` with a strict Content-Security-Policy
+(no inline script or style). They only use the public API, so they double as a worked example for your own storefront;
+set `CORS_ORIGINS` to call the API from another origin.
+
+## API
 
 | Method | Path | Who |
 |---|---|---|
@@ -78,9 +117,31 @@ Errors are always `{"error": {"code", "message", "details?"}}`. Money is integer
 
 Architecture and decisions: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## Security notes
+
+- Stripe keys are validated at startup: only `sk_test_`/`rk_test_`; the Stripe client also refuses live-mode sessions.
+- Webhook signatures are checked on the raw body with a constant-time compare; duplicates and replays are no-ops.
+- Passwords use scrypt; unknown emails take the same path as wrong passwords; the JWT algorithm is fixed and the role is
+  re-read from the database on each request.
+- Guest cart and order tokens are random and stored only as SHA-256 hashes; foreign resources answer 404.
+- No `innerHTML` in the bundled pages, strict CSP, `X-Frame-Options: DENY`, CORS off unless origins are listed explicitly.
+- Redirect URLs for checkout are limited to an allow-list, so the API cannot be used as an open redirect.
+
+## Testing
+
+`npm test` runs 151 tests in 15 files, entirely offline: Fastify's `inject()` for the HTTP layer, an in-memory
+`FakeGateway` for Stripe, correctly and incorrectly signed webhooks, and jsdom for the bundled pages. Money, the order state
+machine, idempotency, stock reservation, webhook edge cases (duplicates, tampering, late and mismatched payments), admin
+authorisation, CORS/CSP and the seed data all have tests. The pages were not reviewed visually in a real browser.
+
+## Project docs
+
+Architecture and the decision table: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Build log: [PROJECT_LOG.md](PROJECT_LOG.md).
+
 ## Author
 
-Mamad Mirza, full-stack developer based in London, UK · [GitHub](https://github.com/mr-mohamad-mr) · [LaborX](https://laborx.com/freelancers/users/id476418)
+Mamad Mirza, full-stack developer based in London, UK. About 2–3 years of professional experience; no university degree.
+Available for freelance work at $20/hour · [GitHub](https://github.com/mr-mohamad-mr) · [LaborX](https://laborx.com/freelancers/users/id476418)
 
 ## License
 

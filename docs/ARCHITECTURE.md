@@ -1,8 +1,8 @@
 # Architecture
 
 `headless-commerce` is an API-only store backend: any storefront (Next.js, mobile app, static site)
-talks to it over JSON. Stage 1 covers the core (catalogue, customers, carts); stage 2 adds orders, inventory reservation,
-Stripe test-mode checkout and webhooks.
+talks to it over JSON. It covers the catalogue, customers and carts, orders with inventory reservation, Stripe test-mode checkout and
+webhooks, an admin API and dashboard, and a reference storefront.
 
 ## Stack
 
@@ -17,7 +17,8 @@ Stripe test-mode checkout and webhooks.
 ```
 src/
   app.ts            buildApp(): wiring, error handler, /healthz, /v1 routes
-  server.ts         process entry: config, migrations, admin bootstrap, graceful shutdown
+  server.ts         process entry: config, migrations, admin bootstrap, sweeper, graceful shutdown
+  seed.ts           demo data through the services (idempotent); scripts/seed.ts is the CLI
   config.ts         zod-validated env; refuses Stripe live keys
   context.ts        Deps (db, config, injectable clock, hashing cost)
   db/               openDatabase(), forward-only migrations
@@ -29,6 +30,10 @@ src/
     orders/         checkout, order state machine, stock reserve/commit/release, sweeper, admin actions
     payments/       PaymentGateway interface, fetch-based Stripe client (test keys only), webhook signatures
     webhooks/       POST /webhooks/stripe with a route-scoped raw-body parser
+    admin/          read-only dashboard stats
+    dev/            local payment simulator (only with ENABLE_DEV_GATEWAY)
+  plugins/          CORS allow-list, static pages with CSP
+public/             admin dashboard and reference storefront (plain ES modules)
 ```
 
 ## Order lifecycle
@@ -77,6 +82,13 @@ is written to `order_events`.
 | Admin stats | One read-only service computed in SQL; revenue = `paid`/`fulfilled` orders by `paid_at` | Refunded and unpaid orders never inflate revenue |
 | Redirect allow-list | `STOREFRONT_URL`, `PUBLIC_BASE_URL` and `ALLOWED_REDIRECT_ORIGINS` | The bundled storefront works out of the box; still no open redirect |
 
-## Coming next
+| Demo data | `seedDemo()` goes through the real services (catalogue, carts, checkout, order events) with the in-memory dev gateway, never Stripe; idempotent; refuses `NODE_ENV=production` | Seed data obeys every invariant, so it doubles as a fixture for manual testing |
+| Build | `tsc -p tsconfig.build.json` compiles `src/` only to `dist/`; `npm start` runs `node dist/server.js` (tsx is for development) | Small runtime image, no TypeScript loader in production |
+| Container | Multi-stage `node:22-bookworm-slim`, production dependencies only, non-root `node` user, SQLite on a `/data` volume, `HEALTHCHECK` on `/healthz` | Reproducible, minimal, state kept outside the image |
 
-- Stage 4: demo data, Docker, full README, publication.
+## Known limits
+
+- SQLite means one writer: run a single API instance per database file (or move the service layer to Postgres).
+- One store currency, tax as a single rate; no shipping rates, discounts or multi-warehouse stock.
+- The bundled pages were exercised in jsdom and by HTTP smoke tests, not in a visual browser review; treat them as a reference client.
+- The Dockerfile and compose file are written to the standard recipe but were not built in the authoring sandbox (no Docker daemon there); CI runs typecheck, build and tests on GitHub Actions.

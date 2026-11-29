@@ -1,0 +1,13 @@
+node_modules
+dist
+data
+*.db
+*.db-*
+.env
+.git
+.github
+coverage
+tests
+docs
+*.md
+!README.md

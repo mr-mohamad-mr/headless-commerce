@@ -1,0 +1,27 @@
+# Local demo: dev payment simulator + demo data. No Stripe account and no network access needed.
+#   docker compose up --build        ->  http://localhost:3000/shop/   and   /admin/
+# For real Stripe TEST-mode checkout, remove ENABLE_DEV_GATEWAY and set STRIPE_SECRET_KEY (sk_test_…) and
+# STRIPE_WEBHOOK_SECRET (whsec_…) in a .env file next to this one. Live keys are refused at startup.
+services:
+  api:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      # The simulator and seeding are refused when NODE_ENV=production, so the demo runs as development.
+      NODE_ENV: development
+      JWT_SECRET: ${JWT_SECRET:-demo-only-secret-change-me-0123456789abcdef}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@example.com}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-demo-admin-password-123}
+      ENABLE_DEV_GATEWAY: ${ENABLE_DEV_GATEWAY:-true}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:3000}
+    # Seeding is idempotent; it only runs here, never in the production image's default CMD.
+    command: ["sh", "-c", "node dist/scripts/seed.js && node dist/server.js"]
+    volumes:
+      - commerce-data:/data
+    restart: unless-stopped
+
+volumes:
+  commerce-data:
