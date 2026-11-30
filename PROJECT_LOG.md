@@ -63,3 +63,8 @@ Honest limits: **Docker was not available in the sandbox, so the image and compo
 
 ## Publication status
 - 2026-11-29 17:00 Tehran: PUBLICATION PENDING. `repo_get mr-mohamad-mr/headless-commerce` → 404; the connector (App installed on mr-mohamad-mr, all repos) offers no repository-creation call. Mamad was asked to create an empty public repo with that exact name. Next run: check `repo_get`; if it exists, do NOT recreate: push `main` (git, credentials github), verify `private=false`, add to Featured projects in mr-mohamad-mr/mr-mohamad-mr README, final email + message, cancel the task. If it still 404s, say nothing new (one gentle reminder at most).
+
+## Published — 2026-11-30 (Tehran ~11:25)
+- Repo https://github.com/mr-mohamad-mr/headless-commerce (public, created by Mamad's request via browser; it already existed empty). Pushed main.
+- First CI run failed 1/151 (ui-admin "loads more" assumed page order for products tied on created_at ms). Test fixed (c8361b8), 151/151 green locally x5, CI green (run 46377430768).
+- Profile README Featured entry NOT added (profile/README edits need Mamad's approval). Scheduled task cancelled.
