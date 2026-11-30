@@ -160,10 +160,12 @@ describe('admin: products', () => {
     for (let i = 1; i <= 27; i++) await seedProduct(ctx, { name: `Widget ${String(i).padStart(2, '0')}` }, [{ sku: `W-${i}`, price_amount: 100, stock_on_hand: 1 }]);
     await seedProduct(ctx, { name: 'Gadget', status: 'draft' }, [{ sku: 'G-1', price_amount: 100, stock_on_hand: 1 }]);
     await signIn('#/products');
-    await waitFor(() => expect(text()).toContain('Gadget'));
-    expect(document.querySelectorAll('tbody tr.click').length).toBe(25);
+    // Products created within the same millisecond tie on created_at, so page order
+    // between them is not fixed; check the page size, then that all 28 arrive.
+    await waitFor(() => expect(document.querySelectorAll('tbody tr.click').length).toBe(25));
     button('Load more').click();
     await waitFor(() => expect(document.querySelectorAll('tbody tr.click').length).toBe(28));
+    expect(text()).toContain('Gadget');
 
     (document.querySelector('select[aria-label=Status]') as HTMLSelectElement).value = 'draft';
     button('Filter').click();
