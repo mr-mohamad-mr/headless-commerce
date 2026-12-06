@@ -17,3 +17,34 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: npm test
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t headless-commerce:ci .
+      - name: Start container
+        run: |
+          docker run -d --name hc -p 3000:3000 \
+            -e JWT_SECRET=ci-only-jwt-secret-not-for-production-0123456789 \
+            -e ADMIN_EMAIL=admin@example.com -e ADMIN_PASSWORD=ci-admin-password-123 \
+            headless-commerce:ci
+      - name: Smoke test
+        run: |
+          check() {
+            for i in $(seq 1 30); do
+              code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:3000$1" || true)
+              if [ "$code" = "200" ]; then echo "$1 -> 200"; return 0; fi
+              sleep 2
+            done
+            echo "$1 -> $code (expected 200)"; return 1
+          }
+          check /healthz
+          check /shop/
+          check /admin/
+          check /v1/products
+      - name: Container logs
+        if: always()
+        run: docker logs hc || true
