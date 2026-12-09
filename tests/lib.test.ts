@@ -61,6 +61,15 @@ describe('ids, cursors, slugs', () => {
     expect(() => decodeCursor(Buffer.from('{"a":1}').toString('base64url'))).toThrow(AppError);
   });
 
+  it('round-trips numeric cursor values and rejects cursors of the wrong shape', () => {
+    expect(decodeCursor(encodeCursor({ v: 1999, id: 'prod_y' }))).toEqual({ v: 1999, id: 'prod_y' });
+    const raw = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+    for (const bad of [[1], [1, 'a', 'b'], [true, 'a'], [null, 'a'], [{}, 'a'], ['a', 1], ['a', null], 'a', 42, null]) {
+      expect(() => decodeCursor(raw(bad)), JSON.stringify(bad)).toThrow(AppError);
+    }
+    expect(() => decodeCursor('')).toThrow(AppError);
+  });
+
   it('slugifies names and escapes LIKE wildcards', () => {
     expect(slugify('  Café Crème — Large  ')).toBe('cafe-creme-large');
     expect(slugify('!!!')).toBe('');
