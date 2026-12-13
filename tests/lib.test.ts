@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { decodeCursor, encodeCursor } from '../src/lib/cursor.js';
 import { AppError } from '../src/lib/errors.js';
@@ -108,6 +109,34 @@ describe('tokens', () => {
     const [h, , s] = t.split('.');
     const forged = Buffer.from(JSON.stringify({ sub: 'usr_1', role: 'admin', iat: 0, exp: 9e9 })).toString('base64url');
     expect(verifyToken(`${h}.${forged}.${s}`, TEST_SECRET, now)).toBeNull();
+  });
+
+  it('rejects correctly signed tokens whose claims are malformed', () => {
+    const signed = (claims: unknown) => {
+      const header = t0.split('.')[0];
+      const payload = Buffer.from(JSON.stringify(claims)).toString('base64url');
+      const data = `${header}.${payload}`;
+      const sig = createHmac('sha256', TEST_SECRET).update(data).digest('base64url');
+      return `${data}.${sig}`;
+    };
+    const t0 = issueToken('usr_1', 'customer', TEST_SECRET, 60, now);
+    const iat = Math.floor(now / 1000);
+    expect(verifyToken(signed({ sub: 'usr_1', role: 'customer', iat, exp: iat + 60 }), TEST_SECRET, now)).toMatchObject({ sub: 'usr_1' });
+    expect(verifyToken(signed(null), TEST_SECRET, now)).toBeNull();
+    expect(verifyToken(signed('usr_1'), TEST_SECRET, now)).toBeNull();
+    expect(verifyToken(signed({ role: 'customer', iat, exp: iat + 60 }), TEST_SECRET, now)).toBeNull();
+    expect(verifyToken(signed({ sub: 'usr_1', role: 'superuser', iat, exp: iat + 60 }), TEST_SECRET, now)).toBeNull();
+    expect(verifyToken(signed({ sub: 'usr_1', role: 'customer', iat, exp: String(iat + 60) }), TEST_SECRET, now)).toBeNull();
+    expect(verifyToken(signed({ sub: 42, role: 'customer', iat, exp: iat + 60 }), TEST_SECRET, now)).toBeNull();
+  });
+
+  it('expires a token exactly at its exp second and rejects malformed shapes', () => {
+    const t = issueToken('usr_1', 'customer', TEST_SECRET, 60, now);
+    expect(verifyToken(t, TEST_SECRET, now + 59_999)).not.toBeNull();
+    expect(verifyToken(t, TEST_SECRET, now + 60_000)).toBeNull();
+    expect(verifyToken('', TEST_SECRET, now)).toBeNull();
+    expect(verifyToken(`${t}.extra`, TEST_SECRET, now)).toBeNull();
+    expect(verifyToken(`${t.split('.')[0]}.@@@.${t.split('.')[2]}`, TEST_SECRET, now)).toBeNull();
   });
 
   it('rejects alg=none tokens', () => {

@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { formEncode, PaymentProviderError, StripeGateway } from '../src/modules/payments/gateway.js';
-import { computeSignature, SignatureError, signatureHeader, verifySignature } from '../src/modules/payments/signature.js';
+import { computeSignature, parseSignatureHeader, SignatureError, signatureHeader, verifySignature } from '../src/modules/payments/signature.js';
 
 const SECRET = 'whsec_unit';
 const NOW = 1_800_000_000;
 const opts = { nowSeconds: NOW, toleranceSeconds: 300 };
 const body = '{"id":"evt_1","type":"checkout.session.completed"}';
 
-const reason = (fn: () => void) => {
+const reason = (fn: () => unknown) => {
   try {
     fn();
   } catch (e) {
@@ -43,6 +43,35 @@ describe('webhook signature verification', () => {
     const newSig = computeSignature(body, NOW, SECRET);
     expect(reason(() => verifySignature(body, `t=${NOW},v1=${oldSig},v1=${newSig}`, SECRET, opts))).toBe('ok');
     expect(reason(() => verifySignature(body, `t=${NOW},v1=${oldSig}`, SECRET, opts))).toBe('no_matching_signature');
+  });
+});
+
+describe('Stripe-Signature header parsing', () => {
+  const sig = 'a'.repeat(64);
+
+  it('collects every v1 value, ignores v0 and unknown keys, and trims whitespace', () => {
+    const parsed = parseSignatureHeader(`t=${NOW}, v1=${sig} ,v0=${'b'.repeat(64)},foo=bar`);
+    expect(parsed).toEqual({ timestamp: NOW, signatures: [sig] });
+  });
+
+  it('lower-cases hex so an upper-case signature still verifies', () => {
+    const upper = computeSignature(body, NOW, SECRET).toUpperCase();
+    expect(parseSignatureHeader(`t=${NOW},v1=${upper}`).signatures).toEqual([upper.toLowerCase()]);
+    expect(reason(() => verifySignature(body, `t=${NOW},v1=${upper}`, SECRET, opts))).toBe('ok');
+  });
+
+  it('rejects a non-numeric, signed or oversized timestamp and non-hex or short signatures', () => {
+    expect(reason(() => parseSignatureHeader(`t=abc,v1=${sig}`))).toBe('malformed_header');
+    expect(reason(() => parseSignatureHeader(`t=-5,v1=${sig}`))).toBe('malformed_header');
+    expect(reason(() => parseSignatureHeader(`t=${'9'.repeat(13)},v1=${sig}`))).toBe('malformed_header');
+    expect(reason(() => parseSignatureHeader(`t=${NOW},v1=${'z'.repeat(64)}`))).toBe('malformed_header');
+    expect(reason(() => parseSignatureHeader(`t=${NOW},v1=${'a'.repeat(63)}`))).toBe('malformed_header');
+    expect(reason(() => parseSignatureHeader(`=x,t=${NOW}`))).toBe('malformed_header');
+  });
+
+  it('does not let a bad v1 entry hide a valid one', () => {
+    const good = computeSignature(body, NOW, SECRET);
+    expect(reason(() => verifySignature(body, `t=${NOW},v1=nothex,v1=${good}`, SECRET, opts))).toBe('ok');
   });
 });
 
