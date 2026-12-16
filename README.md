@@ -62,8 +62,17 @@ docker compose up --build   # demo mode: dev payment simulator + seeded data, ht
 
 The image is multi-stage (`node:22-bookworm-slim`, production dependencies only, non-root user, SQLite on the `/data`
 volume, health check on `/healthz`). The compose file runs it as a demo; for a real test-mode setup set the Stripe
-variables and `ENABLE_DEV_GATEWAY=false`. Note: the Docker files could not be built in the sandbox this project was
-authored in (no Docker daemon); they follow the standard recipe, and CI builds and tests the TypeScript on every push.
+variables and `ENABLE_DEV_GATEWAY=false`. CI builds the image on every push.
+
+### Docker image
+
+A prebuilt image is published to GitHub Container Registry for every version tag:
+
+```bash
+docker pull ghcr.io/mr-mohamad-mr/headless-commerce:1.0.0
+```
+
+Tags: the exact version (`1.0.0`), `major.minor` (`1.0`), `latest` and the short commit SHA.
 
 ### Scripts
 
