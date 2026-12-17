@@ -28,6 +28,14 @@ export async function verifyPassword(password: string, stored: string): Promise<
   if (![N, r, p].every((n) => Number.isSafeInteger(n) && n > 0)) return false;
   const salt = Buffer.from(parts[4]!, 'base64');
   const expected = Buffer.from(parts[5]!, 'base64');
-  const actual = await scrypt(password.normalize('NFKC'), salt, expected.length, { N, r, p, maxmem: 256 * N * r });
+  // An empty digest would make scrypt return an empty key that "matches" any password.
+  if (salt.length === 0 || expected.length === 0) return false;
+  let actual: Buffer;
+  try {
+    actual = await scrypt(password.normalize('NFKC'), salt, expected.length, { N, r, p, maxmem: 256 * N * r });
+  } catch {
+    // Invalid cost parameters in a stored hash (e.g. N not a power of two) must fail closed, not throw.
+    return false;
+  }
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }

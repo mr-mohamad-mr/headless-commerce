@@ -92,6 +92,15 @@ describe('passwords', () => {
     expect(await verifyPassword('x', 'bcrypt$abc')).toBe(false);
     expect(await verifyPassword('x', 'scrypt$0$8$1$AAAA$AAAA')).toBe(false);
   });
+
+  it('fails closed on truncated hashes and invalid scrypt parameters', async () => {
+    // Empty digest: scrypt with keylen 0 returns an empty key, which used to compare equal for any password.
+    expect(await verifyPassword('anything', 'scrypt$1024$8$1$AAAA$')).toBe(false);
+    expect(await verifyPassword('', 'scrypt$1024$8$1$AAAA$')).toBe(false);
+    expect(await verifyPassword('x', 'scrypt$1024$8$1$$AAAA')).toBe(false);
+    // N must be a power of two; used to reject the promise instead of returning false.
+    await expect(verifyPassword('x', 'scrypt$3$8$1$AAAA$AAAA')).resolves.toBe(false);
+  });
 });
 
 describe('tokens', () => {
