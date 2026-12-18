@@ -3,6 +3,7 @@ import type { Config } from './config.js';
 import type { Deps } from './context.js';
 import type { DB } from './db/index.js';
 import { AppError } from './lib/errors.js';
+import { FixedWindowLimiter } from './lib/rate-limit.js';
 import type { PasswordCost } from './lib/password.js';
 import { adminRoutes } from './modules/admin/routes.js';
 import { AdminService } from './modules/admin/service.js';
@@ -117,7 +118,14 @@ export function buildApp(opts: AppOptions): FastifyInstance {
 
   app.register(async (v1) => {
     authPlugin(v1, services.auth, opts.config.JWT_SECRET, () => deps.clock().getTime());
-    await v1.register(authRoutes, { auth: services.auth });
+    await v1.register(authRoutes, {
+      auth: services.auth,
+      limiter: new FixedWindowLimiter(
+        opts.config.AUTH_RATE_LIMIT_MAX,
+        opts.config.AUTH_RATE_LIMIT_WINDOW_SECONDS * 1000,
+        () => deps.clock().getTime(),
+      ),
+    });
     await v1.register(catalogRoutes, { catalog: services.catalog });
     await v1.register(cartRoutes, { carts: services.carts });
     await v1.register(orderRoutes, { orders: services.orders });

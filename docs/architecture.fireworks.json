@@ -1,0 +1,252 @@
+{
+ "schema_version": 1,
+ "mode": "architecture",
+ "template_type": "architecture",
+ "style": 1,
+ "quality_profile": "showcase",
+ "width": 960,
+ "height": 700,
+ "title": "headless-commerce architecture",
+ "subtitle": "Fastify 5 + better-sqlite3, Stripe test-mode checkout, signed webhooks",
+ "containers": [
+  {
+   "id": "clients",
+   "x": 40,
+   "y": 110,
+   "width": 880,
+   "height": 110,
+   "label": "Clients"
+  },
+  {
+   "id": "api",
+   "x": 40,
+   "y": 260,
+   "width": 880,
+   "height": 150,
+   "label": "API"
+  },
+  {
+   "id": "data",
+   "x": 40,
+   "y": 450,
+   "width": 880,
+   "height": 120,
+   "label": "Data and payments"
+  }
+ ],
+ "nodes": [
+  {
+   "id": "shop",
+   "kind": "rect",
+   "x": 300,
+   "y": 140,
+   "width": 170,
+   "height": 54,
+   "label": "Storefront",
+   "sublabel": "/shop",
+   "fill": "#eff6ff",
+   "stroke": "#3b82f6",
+   "flat": true
+  },
+  {
+   "id": "admin",
+   "kind": "rect",
+   "x": 520,
+   "y": 140,
+   "width": 190,
+   "height": 54,
+   "label": "Admin dashboard",
+   "sublabel": "/admin",
+   "fill": "#eff6ff",
+   "stroke": "#3b82f6",
+   "flat": true
+  },
+  {
+   "id": "client",
+   "kind": "rect",
+   "x": 95,
+   "y": 140,
+   "width": 150,
+   "height": 54,
+   "label": "Any client",
+   "sublabel": "REST + JSON",
+   "fill": "#eff6ff",
+   "stroke": "#3b82f6",
+   "flat": true
+  },
+  {
+   "id": "authm",
+   "kind": "rect",
+   "x": 95,
+   "y": 300,
+   "width": 150,
+   "height": 60,
+   "label": "Auth",
+   "sublabel": "JWT + rate limit",
+   "fill": "#fff7ed",
+   "stroke": "#f97316",
+   "flat": true
+  },
+  {
+   "id": "shopm",
+   "kind": "double_rect",
+   "x": 300,
+   "y": 300,
+   "width": 170,
+   "height": 60,
+   "label": "Catalog + Cart",
+   "sublabel": "cursor pagination",
+   "fill": "#faf5ff",
+   "stroke": "#8b5cf6",
+   "flat": true
+  },
+  {
+   "id": "orders",
+   "kind": "double_rect",
+   "x": 520,
+   "y": 300,
+   "width": 190,
+   "height": 60,
+   "label": "Orders",
+   "sublabel": "stock reservation",
+   "fill": "#faf5ff",
+   "stroke": "#8b5cf6",
+   "flat": true
+  },
+  {
+   "id": "hooks",
+   "kind": "rect",
+   "x": 750,
+   "y": 300,
+   "width": 150,
+   "height": 60,
+   "label": "Webhooks",
+   "sublabel": "signed, idempotent",
+   "fill": "#fff7ed",
+   "stroke": "#f97316",
+   "flat": true
+  },
+  {
+   "id": "db",
+   "kind": "cylinder",
+   "x": 300,
+   "y": 476,
+   "width": 170,
+   "height": 70,
+   "label": "SQLite",
+   "fill": "#ecfdf5",
+   "stroke": "#10b981"
+  },
+  {
+   "id": "stripe",
+   "kind": "rect",
+   "x": 520,
+   "y": 485,
+   "width": 190,
+   "height": 54,
+   "label": "Stripe Checkout",
+   "sublabel": "test mode only",
+   "fill": "#ecfdf5",
+   "stroke": "#10b981",
+   "flat": true
+  }
+ ],
+ "arrows": [
+  {
+   "id": "a1",
+   "source": "shop",
+   "target": "shopm",
+   "source_port": "bottom",
+   "target_port": "top",
+   "flow": "control",
+   "label": "browse"
+  },
+  {
+   "id": "a2",
+   "source": "admin",
+   "target": "orders",
+   "source_port": "bottom",
+   "target_port": "top",
+   "flow": "control",
+   "label": "manage"
+  },
+  {
+   "id": "a3",
+   "source": "client",
+   "target": "authm",
+   "source_port": "bottom",
+   "target_port": "top",
+   "flow": "control"
+  },
+  {
+   "id": "a4",
+   "source": "shopm",
+   "target": "orders",
+   "source_port": "right",
+   "target_port": "left",
+   "flow": "data",
+   "label": "checkout"
+  },
+  {
+   "id": "a5",
+   "source": "orders",
+   "target": "stripe",
+   "source_port": "bottom",
+   "target_port": "top",
+   "flow": "control",
+   "label": "session"
+  },
+  {
+   "id": "a6",
+   "source": "stripe",
+   "target": "hooks",
+   "source_port": "right",
+   "target_port": "bottom",
+   "flow": "feedback",
+   "label": "event"
+  },
+  {
+   "id": "a7",
+   "source": "hooks",
+   "target": "orders",
+   "source_port": "left",
+   "target_port": "right",
+   "flow": "feedback",
+   "label": "mark paid"
+  },
+  {
+   "id": "a8",
+   "source": "shopm",
+   "target": "db",
+   "source_port": "bottom",
+   "target_port": "top",
+   "flow": "read",
+   "label": "SQL"
+  }
+ ],
+ "legend_orientation": "horizontal",
+ "legend_x": 48,
+ "legend_y": 600,
+ "legend_locked": true,
+ "legend": [
+  {
+   "flow": "control",
+   "label": "request"
+  },
+  {
+   "flow": "data",
+   "label": "data"
+  },
+  {
+   "flow": "read",
+   "label": "storage"
+  },
+  {
+   "flow": "feedback",
+   "label": "webhook"
+  }
+ ],
+ "footer": "Made with fireworks-tech-graph (Style 1, Flat Icon)",
+ "footer_x": 48,
+ "footer_y": 660
+}

@@ -25,7 +25,7 @@ Any front end (Next.js, a mobile app, a static site) can use it over JSON.
 - **Admin**: product/variant/category management, order list, fulfil, cancel-with-refund, stats (revenue, low stock,
   orders needing attention), a dashboard UI at `/admin/`.
 - **Reference storefront** at `/shop/` and a local **payment simulator** so the whole flow runs without a Stripe account.
-- **Quality**: strict TypeScript, zod on every input, 151 offline tests (Stripe is faked), CI on GitHub Actions,
+- **Quality**: strict TypeScript, zod on every input, 165 offline tests (Stripe is faked), CI on GitHub Actions,
   multi-stage Docker image.
 
 ## Quick start
@@ -122,6 +122,8 @@ set `CORS_ORIGINS` to call the API from another origin.
 Local webhook testing with the free Stripe CLI and a test key:
 `stripe listen --forward-to localhost:3000/v1/webhooks/stripe` (put the printed `whsec_…` in `.env`).
 
+![headless-commerce architecture: clients, Fastify API modules, SQLite and Stripe test-mode checkout](docs/architecture.svg)
+
 Errors are always `{"error": {"code", "message", "details?"}}`. Money is integer minor units.
 
 Architecture and decisions: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -134,11 +136,15 @@ Architecture and decisions: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
   re-read from the database on each request.
 - Guest cart and order tokens are random and stored only as SHA-256 hashes; foreign resources answer 404.
 - No `innerHTML` in the bundled pages, strict CSP, `X-Frame-Options: DENY`, CORS off unless origins are listed explicitly.
+- Login and registration are rate-limited (fixed window, default 10 attempts per minute; login counts per client IP
+  and email, so one noisy client cannot lock others out) and answer `429` with `Retry-After`. Counters live in
+  process memory, which fits this single-instance SQLite design; several replicas would need a shared store such as
+  Redis. Tune with `AUTH_RATE_LIMIT_MAX` / `AUTH_RATE_LIMIT_WINDOW_SECONDS` (`0` turns it off).
 - Redirect URLs for checkout are limited to an allow-list, so the API cannot be used as an open redirect.
 
 ## Testing
 
-`npm test` runs 151 tests in 15 files, entirely offline: Fastify's `inject()` for the HTTP layer, an in-memory
+`npm test` runs 165 tests in 16 files, entirely offline: Fastify's `inject()` for the HTTP layer, an in-memory
 `FakeGateway` for Stripe, correctly and incorrectly signed webhooks, and jsdom for the bundled pages. Money, the order state
 machine, idempotency, stock reservation, webhook edge cases (duplicates, tampering, late and mismatched payments), admin
 authorisation, CORS/CSP and the seed data all have tests. The pages were not reviewed visually in a real browser.
@@ -146,6 +152,15 @@ authorisation, CORS/CSP and the seed data all have tests. The pages were not rev
 ## Project docs
 
 Architecture and the decision table: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Build log: [PROJECT_LOG.md](PROJECT_LOG.md).
+
+## Built with skills
+
+Agent skills from public skill libraries that guided this upgrade (read as reference and adapted to this codebase):
+
+| Skill | Source | Used for |
+| --- | --- | --- |
+| fireworks-tech-graph | [yizhiyanhua-ai/fireworks-tech-graph](https://github.com/yizhiyanhua-ai/fireworks-tech-graph) | The architecture diagram, `docs/architecture.svg`, rendered and checked from `docs/architecture.fireworks.json` |
+| fastify-best-practices | [mcollina/skills](https://github.com/mcollina/skills) | Rate limiting on the auth endpoints (its authentication and deployment rules) |
 
 ## Author
 
