@@ -1,6 +1,7 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { forbidden, unauthorized } from '../../lib/errors.js';
+import { forbidden, tooManyRequests, unauthorized } from '../../lib/errors.js';
+import type { FixedWindowLimiter } from '../../lib/rate-limit.js';
 import { verifyToken, type TokenClaims } from '../../lib/tokens.js';
 import { parse } from '../../lib/validation.js';
 import type { AuthService } from './service.js';
@@ -49,16 +50,36 @@ export function requireAdmin(req: FastifyRequest): TokenClaims {
   return claims;
 }
 
-export async function authRoutes(app: FastifyInstance, opts: { auth: AuthService }) {
-  const { auth } = opts;
+function guard(limiter: FixedWindowLimiter | undefined, key: string, reply: FastifyReply) {
+  if (!limiter?.enabled) return;
+  const r = limiter.hit(key);
+  reply.header('x-ratelimit-limit', r.limit);
+  reply.header('x-ratelimit-remaining', r.remaining);
+  reply.header('x-ratelimit-reset', r.resetSeconds);
+  if (!r.allowed) {
+    reply.header('retry-after', r.resetSeconds);
+    throw tooManyRequests(r.resetSeconds);
+  }
+}
+
+/** Login is keyed by IP and the email tried, so one noisy client can't lock out everyone else. */
+function loginKey(req: FastifyRequest) {
+  const email = (req.body as { email?: unknown } | undefined)?.email;
+  return `login:${req.ip}:${typeof email === 'string' ? email.trim().toLowerCase() : ''}`;
+}
+
+export async function authRoutes(app: FastifyInstance, opts: { auth: AuthService; limiter?: FixedWindowLimiter }) {
+  const { auth, limiter } = opts;
 
   app.post('/auth/register', async (req, reply) => {
+    guard(limiter, `register:${req.ip}`, reply);
     const body = parse(RegisterBody, req.body);
     const user = await auth.createUser(body.email, body.password, 'customer', body.name ?? null);
     return reply.code(201).send({ user: toPublicUser(user), ...auth.tokenFor(user) });
   });
 
-  app.post('/auth/login', async (req) => {
+  app.post('/auth/login', async (req, reply) => {
+    guard(limiter, loginKey(req), reply);
     const body = parse(LoginBody, req.body);
     const user = await auth.authenticate(body.email, body.password);
     return { user: toPublicUser(user), ...auth.tokenFor(user) };

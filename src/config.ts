@@ -58,6 +58,12 @@ export const ConfigSchema = z
       .pipe(z.array(z.string().url())),
     /** Variants with `available <= this` appear in the admin dashboard's low-stock list. */
     LOW_STOCK_THRESHOLD: z.coerce.number().int().min(0).max(10_000).default(5),
+    /**
+     * Brute-force guard on POST /v1/auth/login and /v1/auth/register: attempts allowed per client
+     * IP (login: per IP and email) in each window. 0 turns it off.
+     */
+    AUTH_RATE_LIMIT_MAX: z.coerce.number().int().min(0).max(10_000).default(10),
+    AUTH_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().min(1).max(86_400).default(60),
     /** Origins (comma-separated, exact match, no wildcard) allowed to call the API from a browser. */
     CORS_ORIGINS: z
       .string()
