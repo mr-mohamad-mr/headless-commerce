@@ -1,6 +1,6 @@
 {
   "name": "headless-commerce",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Headless e-commerce API: catalogue, carts, Stripe test-mode checkout, inventory and orders.",
   "license": "MIT",
   "author": "Mamad Mirza <mr-mohamad-mr@users.noreply.github.com>",
@@ -16,7 +16,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "seed": "tsx src/scripts/seed.ts",
     "seed:dist": "node dist/scripts/seed.js",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@fastify/static": "^11.0.0",
