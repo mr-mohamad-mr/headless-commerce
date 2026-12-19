@@ -1,6 +1,6 @@
 {
   "name": "headless-commerce",
-  "version": "0.2.0",
+  "version": "1.1.0",
   "description": "Headless e-commerce API: catalogue, carts, Stripe test-mode checkout, inventory and orders.",
   "license": "MIT",
   "author": "Mamad Mirza <mr-mohamad-mr@users.noreply.github.com>",

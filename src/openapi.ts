@@ -170,7 +170,7 @@ export function openApiDocument(serverUrl: string) {
     openapi: '3.1.0',
     info: {
       title: 'headless-commerce API',
-      version: '0.2.0',
+      version: '1.1.0',
       description: 'Headless e-commerce API. Money is integer minor units. Payments use Stripe test mode only.',
       license: { name: 'MIT', identifier: 'MIT' },
     },

@@ -16,13 +16,14 @@ webhooks, an admin API and dashboard, and a reference storefront.
 
 ```
 src/
-  app.ts            buildApp(): wiring, error handler, /healthz, /v1 routes
+  app.ts            buildApp(): wiring, error handler, /healthz, /readyz, /v1 routes
+  openapi.ts        OpenAPI 3.1 document built from the route zod schemas (/v1/openapi.json)
   server.ts         process entry: config, migrations, admin bootstrap, sweeper, graceful shutdown
   seed.ts           demo data through the services (idempotent); scripts/seed.ts is the CLI
   config.ts         zod-validated env; refuses Stripe live keys
   context.ts        Deps (db, config, injectable clock, hashing cost)
   db/               openDatabase(), forward-only migrations
-  lib/              money, ids, tokens (HS256), passwords (scrypt), cursors, validation, errors
+  lib/              money, ids, tokens (HS256), passwords (scrypt), cursors, validation, errors, rate limiter
   modules/
     auth/           register, login, /me, bearer auth hook, admin guard
     catalog/        categories (tree), products, variants, storefront + admin views
