@@ -6,11 +6,11 @@ import { requireUser } from '../auth/routes.js';
 import type { CartService } from './service.js';
 import { MAX_LINE_QUANTITY } from './service.js';
 
-const AddBody = z.object({
+export const AddBody = z.object({
   variant_id: z.string().min(1).max(64),
   quantity: z.number().int().min(1).max(MAX_LINE_QUANTITY).default(1),
 });
-const SetBody = z.object({ quantity: z.number().int().min(0).max(MAX_LINE_QUANTITY) });
+export const SetBody = z.object({ quantity: z.number().int().min(0).max(MAX_LINE_QUANTITY) });
 
 const CART_TOKEN_HEADER = 'x-cart-token';
 

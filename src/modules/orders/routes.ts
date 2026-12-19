@@ -5,7 +5,7 @@ import { parse } from '../../lib/validation.js';
 import { requireAdmin, requireUser } from '../auth/routes.js';
 import type { OrderService } from './service.js';
 
-const CheckoutBody = z
+export const CheckoutBody = z
   .object({
     email: z.string().trim().toLowerCase().email().max(254).optional(),
     success_url: z.string().url().max(2000).optional(),
@@ -14,11 +14,11 @@ const CheckoutBody = z
   .strict();
 
 const Status = z.enum(['pending_payment', 'paid', 'fulfilled', 'cancelled', 'expired', 'refunded']);
-const ListQuery = z.object({
+export const ListQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).optional(),
   cursor: z.string().max(500).optional(),
 });
-const AdminListQuery = ListQuery.extend({
+export const AdminListQuery = ListQuery.extend({
   status: Status.optional(),
   email: z.string().trim().max(254).optional(),
 });

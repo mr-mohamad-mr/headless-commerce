@@ -4,6 +4,7 @@ import type { Deps } from './context.js';
 import type { DB } from './db/index.js';
 import { AppError } from './lib/errors.js';
 import { FixedWindowLimiter } from './lib/rate-limit.js';
+import { openApiDocument } from './openapi.js';
 import type { PasswordCost } from './lib/password.js';
 import { adminRoutes } from './modules/admin/routes.js';
 import { AdminService } from './modules/admin/service.js';
@@ -128,6 +129,9 @@ export function buildApp(opts: AppOptions): FastifyInstance {
     }
     return reply.code(database === 'ok' ? 200 : 503).send({ status: database === 'ok' ? 'ready' : 'not_ready', checks: { database } });
   });
+
+  const openapi = openApiDocument(opts.config.PUBLIC_BASE_URL);
+  app.get('/v1/openapi.json', async () => openapi);
 
   app.register(async (v1) => {
     authPlugin(v1, services.auth, opts.config.JWT_SECRET, () => deps.clock().getTime());
