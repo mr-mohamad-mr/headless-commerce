@@ -68,6 +68,9 @@ type FetchLike = (url: string, init: { method: string; headers: Record<string, s
   json(): Promise<unknown>;
 }>;
 
+/** The API version this client and its tests were written against. */
+export const DEFAULT_STRIPE_API_VERSION = '2024-06-20';
+
 /**
  * Minimal Stripe REST client over fetch (no SDK dependency). Refuses anything but a TEST key, so
  * even a misconfigured deployment cannot charge a real card.
@@ -79,6 +82,8 @@ export class StripeGateway implements PaymentGateway {
     private readonly secretKey: string,
     private readonly apiBase = 'https://api.stripe.com',
     fetchImpl?: FetchLike,
+    /** Pinned so Stripe changes can't alter behaviour silently; see STRIPE_API_VERSION. */
+    private readonly apiVersion = DEFAULT_STRIPE_API_VERSION,
   ) {
     if (!TEST_KEY_RE.test(secretKey)) throw new Error('StripeGateway only accepts test-mode keys (sk_test_… / rk_test_…)');
     this.fetchImpl = fetchImpl ?? (globalThis.fetch as unknown as FetchLike);
@@ -88,7 +93,7 @@ export class StripeGateway implements PaymentGateway {
     const headers: Record<string, string> = {
       authorization: `Bearer ${this.secretKey}`,
       'content-type': 'application/x-www-form-urlencoded',
-      'stripe-version': '2024-06-20',
+      'stripe-version': this.apiVersion,
     };
     if (idempotencyKey) headers['idempotency-key'] = idempotencyKey;
     let res: Awaited<ReturnType<FetchLike>>;

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { SUPPORTED_CURRENCIES } from './lib/money.js';
+import { DEFAULT_STRIPE_API_VERSION } from './modules/payments/gateway.js';
 
 const optionalNonEmpty = z
   .string()
@@ -39,6 +40,14 @@ export const ConfigSchema = z
     PUBLIC_BASE_URL: z.string().url().default('http://localhost:3000'),
     /** Base URL of the Stripe API; point it at stripe-mock for local runs. */
     STRIPE_API_BASE: z.string().url().default('https://api.stripe.com'),
+    /**
+     * Stripe-Version header. Pinned to the version this integration was built and tested on; move it
+     * forward deliberately, after re-running the checkout flow against a Stripe sandbox.
+     */
+    STRIPE_API_VERSION: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}(\.[a-z]+)?$/, 'STRIPE_API_VERSION looks like 2024-06-20 or 2026-12-16.endive')
+      .default(DEFAULT_STRIPE_API_VERSION),
     /** Seconds of clock skew accepted on a webhook signature (Stripe's default is 300). */
     STRIPE_WEBHOOK_TOLERANCE_SECONDS: z.coerce.number().int().min(1).max(3600).default(300),
     /** Stock is held this long for an unpaid order; Stripe allows 30 minutes to 24 hours. */

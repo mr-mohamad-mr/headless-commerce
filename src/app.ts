@@ -63,7 +63,7 @@ export function buildApp(opts: AppOptions): FastifyInstance {
     opts.gateway !== undefined
       ? opts.gateway
       : opts.config.STRIPE_SECRET_KEY
-        ? new StripeGateway(opts.config.STRIPE_SECRET_KEY, opts.config.STRIPE_API_BASE)
+        ? new StripeGateway(opts.config.STRIPE_SECRET_KEY, opts.config.STRIPE_API_BASE, undefined, opts.config.STRIPE_API_VERSION)
         : opts.config.ENABLE_DEV_GATEWAY
           ? new DevGateway(opts.config.PUBLIC_BASE_URL)
           : null;
