@@ -63,6 +63,25 @@ export const ConfigSchema = z
      * IP (login: per IP and email) in each window. 0 turns it off.
      */
     AUTH_RATE_LIMIT_MAX: z.coerce.number().int().min(0).max(10_000).default(10),
+    /**
+     * Which reverse proxies to believe for X-Forwarded-For (Fastify `trustProxy`): unset/false = none,
+     * `true` = any, or a comma-separated list of proxy addresses/CIDRs (preferred).
+     * Keep it off unless a proxy really sits in front, or clients can fake their IP.
+     */
+    TRUST_PROXY: z
+      .string()
+      .optional()
+      // Fastify 5 ignores a bare hop count, so refuse it rather than silently trusting nothing.
+      .refine((v) => !/^\s*\d+\s*$/.test(v ?? ''), 'TRUST_PROXY takes true/false or proxy addresses, not a hop count')
+      .transform((v): boolean | string[] => {
+        const t = (v ?? '').trim();
+        if (t === '' || t === 'false') return false;
+        if (t === 'true') return true;
+        return t.split(',').map((x) => x.trim()).filter(Boolean);
+      }),
+    /** Whole-request deadline and idle keep-alive (longer than a typical 60 s load-balancer idle timeout). */
+    REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600_000).default(30_000),
+    KEEP_ALIVE_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600_000).default(72_000),
     AUTH_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().min(1).max(86_400).default(60),
     /** Origins (comma-separated, exact match, no wildcard) allowed to call the API from a browser. */
     CORS_ORIGINS: z

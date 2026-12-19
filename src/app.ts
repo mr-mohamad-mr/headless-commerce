@@ -78,6 +78,9 @@ export function buildApp(opts: AppOptions): FastifyInstance {
   const app = Fastify({
     logger: opts.logger ?? false,
     bodyLimit: 1024 * 1024,
+    trustProxy: opts.config.TRUST_PROXY,
+    requestTimeout: opts.config.REQUEST_TIMEOUT_MS,
+    keepAliveTimeout: opts.config.KEEP_ALIVE_TIMEOUT_MS,
     // Request ids make support tickets and webhook debugging traceable.
     genReqId: () => crypto.randomUUID(),
   });
@@ -111,9 +114,19 @@ export function buildApp(opts: AppOptions): FastifyInstance {
   const publicDir = opts.publicDir === undefined ? findPublicDir() : opts.publicDir;
   if (publicDir) app.register(staticPlugin, { publicDir });
 
-  app.get('/healthz', async () => {
-    opts.db.prepare('SELECT 1').get();
-    return { status: 'ok' };
+  // Liveness: the process answers. It never touches the database, so a DB outage doesn't get the
+  // container restarted in a loop.
+  app.get('/healthz', async () => ({ status: 'ok' }));
+
+  // Readiness: send traffic here only when the database answers. Fastify itself returns 503 while closing.
+  app.get('/readyz', async (_req, reply) => {
+    let database: 'ok' | 'error' = 'ok';
+    try {
+      opts.db.prepare('SELECT 1').get();
+    } catch {
+      database = 'error';
+    }
+    return reply.code(database === 'ok' ? 200 : 503).send({ status: database === 'ok' ? 'ready' : 'not_ready', checks: { database } });
   });
 
   app.register(async (v1) => {
