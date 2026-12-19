@@ -4,6 +4,7 @@ import type { Deps } from './context.js';
 import type { DB } from './db/index.js';
 import { AppError } from './lib/errors.js';
 import { FixedWindowLimiter } from './lib/rate-limit.js';
+import { openApiDocument } from './openapi.js';
 import type { PasswordCost } from './lib/password.js';
 import { adminRoutes } from './modules/admin/routes.js';
 import { AdminService } from './modules/admin/service.js';
@@ -62,7 +63,7 @@ export function buildApp(opts: AppOptions): FastifyInstance {
     opts.gateway !== undefined
       ? opts.gateway
       : opts.config.STRIPE_SECRET_KEY
-        ? new StripeGateway(opts.config.STRIPE_SECRET_KEY, opts.config.STRIPE_API_BASE)
+        ? new StripeGateway(opts.config.STRIPE_SECRET_KEY, opts.config.STRIPE_API_BASE, undefined, opts.config.STRIPE_API_VERSION)
         : opts.config.ENABLE_DEV_GATEWAY
           ? new DevGateway(opts.config.PUBLIC_BASE_URL)
           : null;
@@ -78,6 +79,9 @@ export function buildApp(opts: AppOptions): FastifyInstance {
   const app = Fastify({
     logger: opts.logger ?? false,
     bodyLimit: 1024 * 1024,
+    trustProxy: opts.config.TRUST_PROXY,
+    requestTimeout: opts.config.REQUEST_TIMEOUT_MS,
+    keepAliveTimeout: opts.config.KEEP_ALIVE_TIMEOUT_MS,
     // Request ids make support tickets and webhook debugging traceable.
     genReqId: () => crypto.randomUUID(),
   });
@@ -111,10 +115,23 @@ export function buildApp(opts: AppOptions): FastifyInstance {
   const publicDir = opts.publicDir === undefined ? findPublicDir() : opts.publicDir;
   if (publicDir) app.register(staticPlugin, { publicDir });
 
-  app.get('/healthz', async () => {
-    opts.db.prepare('SELECT 1').get();
-    return { status: 'ok' };
+  // Liveness: the process answers. It never touches the database, so a DB outage doesn't get the
+  // container restarted in a loop.
+  app.get('/healthz', async () => ({ status: 'ok' }));
+
+  // Readiness: send traffic here only when the database answers. Fastify itself returns 503 while closing.
+  app.get('/readyz', async (_req, reply) => {
+    let database: 'ok' | 'error' = 'ok';
+    try {
+      opts.db.prepare('SELECT 1').get();
+    } catch {
+      database = 'error';
+    }
+    return reply.code(database === 'ok' ? 200 : 503).send({ status: database === 'ok' ? 'ready' : 'not_ready', checks: { database } });
   });
+
+  const openapi = openApiDocument(opts.config.PUBLIC_BASE_URL);
+  app.get('/v1/openapi.json', async () => openapi);
 
   app.register(async (v1) => {
     authPlugin(v1, services.auth, opts.config.JWT_SECRET, () => deps.clock().getTime());

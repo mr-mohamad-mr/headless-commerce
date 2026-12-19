@@ -7,15 +7,18 @@
   <link rel="stylesheet" href="shop.css">
 </head>
 <body>
-  <header class="bar">
-    <a class="brand" href="#/">Demo Shop</a>
-    <nav>
-      <a href="#/">Products</a>
-      <a href="#/cart" id="cart-link">Cart</a>
-    </nav>
+  <a class="skip-link" href="#app">Skip to content</a>
+  <header>
+    <div class="bar">
+      <a class="brand" href="#/">Demo Shop</a>
+      <nav aria-label="Shop">
+        <a href="#/">Products</a>
+        <a href="#/cart" id="cart-link">Cart</a>
+      </nav>
+    </div>
+    <p class="banner">Reference storefront for the headless-commerce API. Payments run in Stripe test mode only; no real money moves.</p>
   </header>
-  <p class="banner">Reference storefront for the headless-commerce API. Payments run in Stripe test mode only; no real money moves.</p>
-  <main id="app" aria-live="polite"></main>
+  <main id="app" tabindex="-1" aria-live="polite"></main>
   <script type="module" src="shop.js"></script>
 </body>
 </html>

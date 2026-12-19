@@ -56,7 +56,7 @@ describe('admin: access', () => {
     expect(text()).toContain('Revenue, last 7 days');
     expect(text()).toContain('admin@example.com');
     expect(sessionStorage.getItem('hc_admin_token')).not.toBeNull();
-    (document.querySelector('aside a:last-child') as HTMLElement).click();
+    [...document.querySelectorAll<HTMLAnchorElement>('aside a')].find((a) => a.textContent === 'Sign out')!.click();
     await waitFor(() => expect(text()).toContain('Admin sign in'));
     expect(sessionStorage.getItem('hc_admin_token')).toBeNull();
   });

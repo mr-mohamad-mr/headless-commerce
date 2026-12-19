@@ -25,8 +25,12 @@ Any front end (Next.js, a mobile app, a static site) can use it over JSON.
 - **Admin**: product/variant/category management, order list, fulfil, cancel-with-refund, stats (revenue, low stock,
   orders needing attention), a dashboard UI at `/admin/`.
 - **Reference storefront** at `/shop/` and a local **payment simulator** so the whole flow runs without a Stripe account.
-- **Quality**: strict TypeScript, zod on every input, 165 offline tests (Stripe is faked), CI on GitHub Actions,
-  multi-stage Docker image.
+- **Quality**: strict TypeScript, zod on every input, 180 offline tests (Stripe is faked) including axe-core
+  accessibility checks, coverage and `npm audit` in CI on GitHub Actions, multi-stage Docker image.
+- **API contract**: an OpenAPI 3.1 document at `/v1/openapi.json`, generated from the same zod schemas the routes
+  validate with; a test fails if a route is missing from it.
+- **Operations**: `/healthz` (liveness) and `/readyz` (database check, 503 when down), request timeouts,
+  `TRUST_PROXY` for running behind a reverse proxy, rate-limited login and registration.
 
 ## Quick start
 
@@ -61,7 +65,7 @@ docker compose up --build   # demo mode: dev payment simulator + seeded data, ht
 ```
 
 The image is multi-stage (`node:22-bookworm-slim`, production dependencies only, non-root user, SQLite on the `/data`
-volume, health check on `/healthz`). The compose file runs it as a demo; for a real test-mode setup set the Stripe
+volume, health check on `/readyz`). The compose file runs it as a demo; for a real test-mode setup set the Stripe
 variables and `ENABLE_DEV_GATEWAY=false`. CI builds the image on every push.
 
 ### Docker image
@@ -69,10 +73,10 @@ variables and `ENABLE_DEV_GATEWAY=false`. CI builds the image on every push.
 A prebuilt image is published to GitHub Container Registry for every version tag:
 
 ```bash
-docker pull ghcr.io/mr-mohamad-mr/headless-commerce:1.0.0
+docker pull ghcr.io/mr-mohamad-mr/headless-commerce:1.1.0
 ```
 
-Tags: the exact version (`1.0.0`), `major.minor` (`1.0`), `latest` and the short commit SHA.
+Tags: the exact version (`1.1.0`), `major.minor` (`1.1`), `latest` and the short commit SHA.
 
 ### Scripts
 
@@ -81,6 +85,7 @@ Tags: the exact version (`1.0.0`), `major.minor` (`1.0`), `latest` and the short
 | `npm run dev` | tsx watch mode |
 | `npm run build` / `npm start` | compile to `dist/`, run `node dist/server.js` |
 | `npm test` | the full offline test suite (vitest) |
+| `npm run test:coverage` | the same with v8 coverage (`coverage/`, summary shown in CI) |
 | `npm run typecheck` | `tsc --noEmit` over `src` and `tests` |
 | `npm run seed` | idempotent demo data (refuses `NODE_ENV=production`) |
 
@@ -108,6 +113,8 @@ set `CORS_ORIGINS` to call the API from another origin.
 | GET | `/v1/admin/stats` (orders by status, paid revenue for 7/30 days, orders needing attention, low-stock variants) | admin |
 | GET / POST | `/v1/dev/sessions/{id}`, `/v1/dev/sessions/{id}/pay` (only with `ENABLE_DEV_GATEWAY=true`) | local demo |
 | GET | `/shop/`, `/admin/` (static pages) | anyone / admin sign-in |
+| GET | `/healthz` (liveness), `/readyz` (readiness, checks the database) | anyone |
+| GET | `/v1/openapi.json`: the OpenAPI 3.1 description of everything above | anyone |
 
 ### Checkout flow
 
@@ -123,6 +130,8 @@ Local webhook testing with the free Stripe CLI and a test key:
 `stripe listen --forward-to localhost:3000/v1/webhooks/stripe` (put the printed `whsec_…` in `.env`).
 
 ![headless-commerce architecture: clients, Fastify API modules, SQLite and Stripe test-mode checkout](docs/architecture.svg)
+
+![Animated checkout flow: shopper, storefront, cart, idempotent checkout, stock reservation, Stripe Checkout in test mode, signed webhook, paid order](docs/checkout-flow.gif)
 
 Errors are always `{"error": {"code", "message", "details?"}}`. Money is integer minor units.
 
@@ -141,26 +150,45 @@ Architecture and decisions: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
   process memory, which fits this single-instance SQLite design; several replicas would need a shared store such as
   Redis. Tune with `AUTH_RATE_LIMIT_MAX` / `AUTH_RATE_LIMIT_WINDOW_SECONDS` (`0` turns it off).
 - Redirect URLs for checkout are limited to an allow-list, so the API cannot be used as an open redirect.
+- `X-Forwarded-For` is ignored unless `TRUST_PROXY` names the proxy, so clients cannot fake their IP to dodge the limit.
+- Use a restricted Stripe key (`rk_test_…`) with only Checkout Sessions and Refunds write. `STRIPE_API_VERSION` pins the
+  Stripe API version (default `2024-06-20`, the version this client was tested against).
+- A test scans tracked files for anything that looks like a real Stripe key, webhook secret or private key.
+- The threat model (principals, assets, surfaces, invariants) is in [THREAT-MODEL.md](THREAT-MODEL.md).
 
 ## Testing
 
-`npm test` runs 165 tests in 16 files, entirely offline: Fastify's `inject()` for the HTTP layer, an in-memory
+`npm test` runs 180 tests in 20 files, entirely offline: Fastify's `inject()` for the HTTP layer, an in-memory
 `FakeGateway` for Stripe, correctly and incorrectly signed webhooks, and jsdom for the bundled pages. Money, the order state
 machine, idempotency, stock reservation, webhook edge cases (duplicates, tampering, late and mismatched payments), admin
-authorisation, CORS/CSP and the seed data all have tests. The pages were not reviewed visually in a real browser.
+authorisation, CORS/CSP and the seed data all have tests. axe-core checks the storefront and admin pages against WCAG 2.2
+A/AA rules (colour contrast is checked by hand, since jsdom does no layout). The OpenAPI document is checked against the
+registered routes and validated with swagger-parser. The pages were not reviewed visually in a real browser.
 
 ## Project docs
 
-Architecture and the decision table: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Build log: [PROJECT_LOG.md](PROJECT_LOG.md).
+- Architecture and the decision table: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- Architecture decision records: [docs/decisions/](docs/decisions/README.md)
+- Threat model: [THREAT-MODEL.md](THREAT-MODEL.md)
+- Changes by version: [CHANGELOG.md](CHANGELOG.md). Build log: [PROJECT_LOG.md](PROJECT_LOG.md)
 
 ## Built with skills
 
-Agent skills from public skill libraries that guided this upgrade (read as reference and adapted to this codebase):
+Agent skills from public skill libraries guided the 1.1 upgrade. They were read as reference and adapted to this codebase;
+every change they led to is covered by tests.
 
-| Skill | Source | Used for |
+| Skill | Source | What it changed |
 | --- | --- | --- |
-| fireworks-tech-graph | [yizhiyanhua-ai/fireworks-tech-graph](https://github.com/yizhiyanhua-ai/fireworks-tech-graph) | The architecture diagram, `docs/architecture.svg`, rendered and checked from `docs/architecture.fireworks.json` |
-| fastify-best-practices | [mcollina/skills](https://github.com/mcollina/skills) | Rate limiting on the auth endpoints (its authentication and deployment rules) |
+| fastify-best-practices | [mcollina/skills](https://github.com/mcollina/skills) | Auth rate limiting, `/readyz` vs `/healthz`, request and keep-alive timeouts, `TRUST_PROXY` |
+| api-design-principles | [wshobson/agents](https://github.com/wshobson/agents) | OpenAPI 3.1 document at `/v1/openapi.json`, 429 + `Retry-After`, checked against its API checklist |
+| stripe-best-practices | [stripe/ai](https://github.com/stripe/ai) | Pinned, configurable `STRIPE_API_VERSION`; restricted-key guidance; committed-secret scan test |
+| security-audit | [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill) | [THREAT-MODEL.md](THREAT-MODEL.md) in its format; found and fixed unbounded rate-limit keys |
+| accessibility | [addyosmani/web-quality-skills](https://github.com/addyosmani/web-quality-skills) | Keyboard-reachable admin rows, landmarks, skip link, focus rings, reduced motion, axe-core tests |
+| tdd | [mattpocock/skills](https://github.com/mattpocock/skills) | Red-first tests at the HTTP and page seams for every change above |
+| ci-cd-and-automation | [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) | Coverage in CI, `npm audit` gate, concurrency, read-only token, Dependabot, `/readyz` smoke test |
+| documentation-and-adrs | [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) | Six ADRs in [docs/decisions/](docs/decisions/README.md) |
+| document-release | [garrytan/gstack](https://github.com/garrytan/gstack) | [CHANGELOG.md](CHANGELOG.md), docs coverage of every new setting and route, version 1.1.0 |
+| fireworks-tech-graph | [yizhiyanhua-ai/fireworks-tech-graph](https://github.com/yizhiyanhua-ai/fireworks-tech-graph) | `docs/architecture.svg` and the animated `docs/checkout-flow.gif` (sources: `docs/*.fireworks.json`) |
 
 ## Author
 

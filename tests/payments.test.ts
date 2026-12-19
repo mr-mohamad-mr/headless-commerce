@@ -98,6 +98,13 @@ describe('Stripe gateway (fetch mocked, no network)', () => {
     expect(encoded).toBe('a=1&m[k]=v&l[0][q]=2&l[0][p][c]=usd');
   });
 
+  it('sends the configured Stripe-Version, so an API upgrade is a config change that can be tested first', async () => {
+    const { calls, fetchImpl } = mockFetch([{ status: 200, body: { id: 'cs_test_2', url: 'https://checkout.stripe.com/c/pay/cs_test_2' } }]);
+    const gw = new StripeGateway('rk_test_1', undefined, fetchImpl, '2026-12-16.endive');
+    await gw.expireCheckoutSession('cs_test_2');
+    expect(calls[0]!.init.headers['stripe-version']).toBe('2026-12-16.endive');
+  });
+
   it('creates a checkout session with auth, idempotency key and line items', async () => {
     const { calls, fetchImpl } = mockFetch([{ status: 200, body: { id: 'cs_test_1', url: 'https://checkout.stripe.com/c/pay/cs_test_1', livemode: false } }]);
     const gw = new StripeGateway('sk_test_123', 'http://stripe-mock:12111/', fetchImpl);
@@ -115,7 +122,7 @@ describe('Stripe gateway (fetch mocked, no network)', () => {
     expect(s).toEqual({ id: 'cs_test_1', url: 'https://checkout.stripe.com/c/pay/cs_test_1' });
     const call = calls[0]!;
     expect(call.url).toBe('http://stripe-mock:12111/v1/checkout/sessions');
-    expect(call.init.headers).toMatchObject({ authorization: 'Bearer sk_test_123', 'idempotency-key': 'checkout_ord_1' });
+    expect(call.init.headers).toMatchObject({ authorization: 'Bearer sk_test_123', 'idempotency-key': 'checkout_ord_1', 'stripe-version': '2024-06-20' });
     const params = new URLSearchParams(call.init.body);
     expect(Object.fromEntries(params)).toMatchObject({
       mode: 'payment',

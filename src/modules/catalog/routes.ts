@@ -14,7 +14,7 @@ const Attributes = z
   .refine((a) => Object.keys(a).length <= 20, 'At most 20 attributes');
 const Status = z.enum(['draft', 'active', 'archived']);
 
-const VariantBody = z.object({
+export const VariantBody = z.object({
   sku: z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9._-]+$/, 'SKU may contain letters, digits, dot, dash, underscore'),
   title: z.string().trim().min(1).max(120),
   price_amount: Amount,
@@ -23,7 +23,7 @@ const VariantBody = z.object({
   is_active: z.boolean().optional(),
 });
 
-const ProductBody = z.object({
+export const ProductBody = z.object({
   name: z.string().trim().min(1).max(200),
   slug: Slug.optional(),
   description: z.string().max(10_000).optional(),
@@ -32,9 +32,9 @@ const ProductBody = z.object({
   variants: z.array(VariantBody).max(100).optional(),
 });
 
-const ProductPatch = ProductBody.omit({ variants: true }).partial().strict();
+export const ProductPatch = ProductBody.omit({ variants: true }).partial().strict();
 
-const VariantPatch = z
+export const VariantPatch = z
   .object({
     title: z.string().trim().min(1).max(120),
     price_amount: Amount,
@@ -47,13 +47,13 @@ const VariantPatch = z
   .partial()
   .strict();
 
-const CategoryBody = z.object({
+export const CategoryBody = z.object({
   name: z.string().trim().min(1).max(120),
   slug: Slug.optional(),
   parent_id: z.string().nullable().optional(),
 });
 
-const ListQuery = z.object({
+export const ListQuery = z.object({
   q: z.string().trim().max(100).optional(),
   category: z.string().max(100).optional(),
   sort: z.enum(['newest', 'name']).optional(),

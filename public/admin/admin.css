@@ -46,3 +46,8 @@ label { display:flex; flex-direction:column; gap:3px; font-size:.85rem; color:va
 .login { max-width:340px; margin:12vh auto; }
 .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 @media (max-width:760px) { .layout { grid-template-columns:1fr; } aside { display:flex; gap:6px; flex-wrap:wrap; align-items:center; } aside .who { display:none; } }
+
+/* Keyboard users always see where focus is (WCAG 2.4.7); mouse clicks don't draw the ring. */
+:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+@media (prefers-reduced-motion: reduce) { * { transition:none !important; animation:none !important; } }
+tbody a { color:inherit; }
