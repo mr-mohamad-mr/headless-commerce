@@ -73,3 +73,15 @@ describe('auth rate limiting', { timeout: 30_000 }, () => {
     }
   });
 });
+
+describe('login rate-limit key', () => {
+  it('stays small however large the submitted email is (no memory blow-up from 1 MB bodies)', async () => {
+    const { loginKey } = await import('../src/modules/auth/routes.js');
+    const key = loginKey({ ip: '203.0.113.7', body: { email: 'A'.repeat(500_000) + '@example.com' } } as never);
+    expect(key.length).toBeLessThanOrEqual(300);
+    // Case and whitespace don't create extra buckets.
+    expect(loginKey({ ip: '1.1.1.1', body: { email: ' Ada@Example.com ' } } as never)).toBe(
+      loginKey({ ip: '1.1.1.1', body: { email: 'ada@example.com' } } as never),
+    );
+  });
+});

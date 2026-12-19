@@ -62,10 +62,14 @@ function guard(limiter: FixedWindowLimiter | undefined, key: string, reply: Fast
   }
 }
 
-/** Login is keyed by IP and the email tried, so one noisy client can't lock out everyone else. */
-function loginKey(req: FastifyRequest) {
+/**
+ * Login is keyed by IP and the email tried, so one noisy client can't lock out everyone else.
+ * The email is cut to the longest valid address (254) before it becomes a key: the body limit is
+ * 1 MB, and unbounded keys would let one client fill memory with 10,000 huge buckets.
+ */
+export function loginKey(req: Pick<FastifyRequest, 'ip' | 'body'>) {
   const email = (req.body as { email?: unknown } | undefined)?.email;
-  return `login:${req.ip}:${typeof email === 'string' ? email.trim().toLowerCase() : ''}`;
+  return `login:${req.ip}:${typeof email === 'string' ? email.trim().toLowerCase().slice(0, 254) : ''}`;
 }
 
 export async function authRoutes(app: FastifyInstance, opts: { auth: AuthService; limiter?: FixedWindowLimiter }) {
