@@ -62,7 +62,7 @@ function loginView() {
   h('h1', {}, 'Admin sign in'),
   h('label', {}, 'Email', email), h('label', {}, 'Password', pw),
   h('p', {}, h('button', { type: 'submit' }, 'Sign in')), msg);
-  root.replaceChildren(form);
+  root.replaceChildren(h('main', { class: 'login-page' }, form));
 }
 
 const NAV = [['#/', 'Dashboard'], ['#/products', 'Products'], ['#/orders', 'Orders'], ['#/categories', 'Categories']];
@@ -70,7 +70,8 @@ const NAV = [['#/', 'Dashboard'], ['#/products', 'Products'], ['#/orders', 'Orde
 function shell(active, content) {
   root.replaceChildren(h('div', { class: 'layout' },
     h('aside', {}, h('h2', {}, 'Admin'),
-      NAV.map(([href, label]) => h('a', { href, class: active === href ? 'active' : '' }, label)),
+      h('nav', { 'aria-label': 'Admin sections' },
+        NAV.map(([href, label]) => h('a', { href, class: active === href ? 'active' : '', 'aria-current': active === href ? 'page' : null }, label))),
       h('div', { class: 'who' }, session.email),
       h('a', { href: '#/', onclick: (e) => { e.preventDefault(); session.token = null; session.email = null; loginView(); } }, 'Sign out')),
     h('main', {}, h('div', { id: 'flash' }), content)));
@@ -97,7 +98,7 @@ async function dashboard() {
     low.length === 0 ? h('p', { class: 'muted' }, 'Nothing is running low.') : h('table', {},
       h('thead', {}, h('tr', {}, ['Product', 'SKU', 'Variant', 'Available', 'On hand', 'Reserved'].map((t, i) => h('th', { class: i > 2 ? 'num' : '' }, t)))),
       h('tbody', {}, low.map((v) => h('tr', { class: 'click', onclick: () => { location.hash = `#/products/${v.product_id}`; } },
-        h('td', {}, v.product_name), h('td', {}, v.sku), h('td', {}, v.title),
+        h('td', {}, h('a', { href: `#/products/${v.product_id}` }, v.product_name)), h('td', {}, v.sku), h('td', {}, v.title),
         h('td', { class: `num ${v.available === 0 ? 'error' : ''}` }, String(v.available)), h('td', { class: 'num' }, String(v.stock_on_hand)), h('td', { class: 'num' }, String(v.stock_reserved)))))),
     low.length < s.low_stock.total ? h('p', { class: 'muted' }, `Showing ${low.length} of ${s.low_stock.total}.`) : null,
   ]);
@@ -122,7 +123,7 @@ async function productList(query) {
       const avail = p.variants.reduce((n, v) => n + (v.is_active ? v.available_quantity : 0), 0);
       const range = p.price_range ? (p.price_range.min === p.price_range.max ? fmt(p.price_range.min) : `${fmt(p.price_range.min)} – ${fmt(p.price_range.max)}`) : '—';
       body.append(h('tr', { class: 'click', onclick: () => { location.hash = `#/products/${p.id}`; } },
-        h('td', {}, p.name), h('td', {}, badge(p.status)), h('td', {}, p.category?.name ?? '—'),
+        h('td', {}, h('a', { href: `#/products/${p.id}` }, p.name)), h('td', {}, badge(p.status)), h('td', {}, p.category?.name ?? '—'),
         h('td', { class: 'num' }, String(p.variants.length)), h('td', { class: 'num' }, range), h('td', { class: 'num' }, String(avail))));
     }
     if (reset && page.data.length === 0) body.append(h('tr', {}, h('td', { colspan: 6, class: 'muted' }, 'No products found.')));
@@ -278,7 +279,7 @@ async function orderList(query) {
     if (reset) body.replaceChildren();
     for (const o of page.data) {
       body.append(h('tr', { class: 'click', onclick: () => { location.hash = `#/orders/${o.id}`; } },
-        h('td', {}, o.number), h('td', {}, when(o.created_at)), h('td', {}, o.email), h('td', {}, badge(o.status), ' ', o.attention ? h('span', { class: 'badge attention', title: o.attention }, 'attention') : null),
+        h('td', {}, h('a', { href: `#/orders/${o.id}` }, o.number)), h('td', {}, when(o.created_at)), h('td', {}, o.email), h('td', {}, badge(o.status), ' ', o.attention ? h('span', { class: 'badge attention', title: o.attention }, 'attention') : null),
         h('td', { class: 'num' }, money(o.totals.total, o.currency))));
     }
     if (reset && page.data.length === 0) body.append(h('tr', {}, h('td', { colspan: 5, class: 'muted' }, 'No orders found.')));
